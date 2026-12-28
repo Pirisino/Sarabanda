@@ -50,8 +50,15 @@ export class AudioDeck {
   get playing() { return !this.#audio.paused && this.#fade === null; }
   get ready() { return this.#url !== null; }
 
-  /** Loads a track at its cue. Resolves to false if another load overtook this one or it failed. */
-  async load(url, { startAt = 0, pauseAt = null } = {}) {
+  /** Start and cut points of the track; the playback position does not change. */
+  setCue({ startAt = 0, pauseAt = null }) {
+    this.#startAt = startAt;
+    this.#pauseAt = pauseAt;
+    this.#armCut();
+  }
+
+  /** Loads a track at the current cue. Resolves to false if another load overtook this one or it failed. */
+  async load(url) {
     this.unload();
     const id = this.#loadId;
     try {
@@ -66,8 +73,6 @@ export class AudioDeck {
     }
     if (id !== this.#loadId) return false;
     this.#url = url;
-    this.#startAt = startAt;
-    this.#pauseAt = pauseAt;
     this.restart();
     return true;
   }

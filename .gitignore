@@ -1,6 +1,9 @@
 # Copyrighted audio, private use only
 data/audio/
 
+# Config
+.claude/
+
 # Generated files
 matches/
 data/history.json
@@ -9,7 +12,6 @@ __pycache__/
 
 # Local settings and secrets
 .claude/settings.local.json
-.claude
 .env
 
 # OS / editor
