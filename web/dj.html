@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Regia DJ — Sarabanda</title>
+  <link rel="icon" href="assets/favicon.svg">
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/dj.css">
+  <script type="module" src="js/dj.js"></script>
+</head>
+<body>
+  <header class="dj-topbar">
+    <nav class="dj-rounds" id="rounds" aria-label="Manche"></nav>
+    <div class="dj-topbar-right">
+      <span class="dj-tv-status" id="tv-status">TV non connessa</span>
+      <button class="btn btn-sm" id="open-tv"><svg class="icon"><use href="assets/icons.svg#icon-ui-tv"/></svg> Apri TV</button>
+      <button class="btn btn-sm" id="edit-teams">Squadre</button>
+      <button class="btn btn-sm" id="load-match">Carica partita</button>
+      <button class="btn btn-sm btn-magenta" id="reset-game">Reset</button>
+      <input type="file" id="match-file" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <main class="dj-grid">
+    <section class="dj-card dj-scroll" aria-label="Punteggi">
+      <h2 class="dj-card-title">
+        Punteggi
+        <button class="btn btn-sm" id="undo-score">Annulla ultimo</button>
+      </h2>
+      <div class="dj-team-list" id="teams"></div>
+    </section>
+
+    <section class="dj-card dj-deck" aria-label="Brano attivo">
+      <div class="dj-empty" id="empty"></div>
+
+      <div class="dj-deck-body" id="deck" hidden>
+        <h2 class="dj-card-title">
+          <span id="deck-title"></span>
+          <span class="mono" id="deck-progress"></span>
+        </h2>
+
+        <div class="dj-player" id="player">
+          <div class="dj-player-controls">
+            <button class="dj-play-btn" id="play" aria-label="Play"></button>
+            <div class="dj-time mono"><span id="time">00:00.0</span> <span class="total" id="duration"></span></div>
+            <strong class="dj-audio-status" id="audio-status"></strong>
+            <button class="btn btn-sm" id="restart">Da capo</button>
+            <label class="dj-volume">Volume <input type="range" id="volume" min="0" max="100"></label>
+          </div>
+          <div class="dj-timeline" id="timeline" title="Clicca per spostarti nel brano">
+            <div class="dj-timeline-fill" id="timeline-fill"></div>
+            <div class="dj-timeline-mark start" id="mark-start"></div>
+            <div class="dj-timeline-mark pause" id="mark-pause"></div>
+          </div>
+        </div>
+
+        <div class="dj-fallback" id="fallback" hidden>
+          <strong id="fallback-reason"></strong>
+          <span id="fallback-hint"></span>
+          <div class="dj-fallback-links" id="fallback-links"></div>
+        </div>
+
+        <div class="dj-spoiler">
+          <div class="dj-spoiler-tag"><svg class="icon"><use href="assets/icons.svg#icon-ui-hidden"/></svg> <span id="spoiler-tag"></span></div>
+          <div class="dj-track-title" id="track-title"></div>
+          <div class="dj-track-meta" id="track-meta"></div>
+        </div>
+      </div>
+
+      <div class="dj-deck-footer">
+        <button class="btn" id="prev">← Prec</button>
+        <button class="btn btn-solid-gold" id="reveal">Rivela su TV</button>
+        <button class="btn" id="next">Succ →</button>
+      </div>
+      <div class="dj-shortcuts">
+        <span><kbd>Spazio</kbd> Play/Pausa</span>
+        <span><kbd>T</kbd> Timer</span>
+        <span><kbd>→</kbd> Succ</span>
+        <span><kbd>R</kbd> Rivela</span>
+      </div>
+    </section>
+
+    <section class="dj-card dj-scroll" aria-label="Timer ed effetti">
+      <h2 class="dj-card-title">Timer</h2>
+      <div class="dj-timer">
+        <div class="dj-timer-num tabular" id="timer">00:30</div>
+        <div class="dj-timer-row" id="timer-presets"></div>
+        <div class="dj-timer-row">
+          <button class="btn btn-sm btn-solid-cyan" id="timer-toggle">Avvia</button>
+          <button class="btn btn-sm" id="timer-reset">Azzera</button>
+        </div>
+      </div>
+
+      <h2 class="dj-card-title">
+        Effetti
+        <button class="btn btn-sm" id="sfx-mute" aria-pressed="false">Audio ON</button>
+      </h2>
+      <div class="dj-sfx-grid" id="sfx"></div>
+
+      <h2 class="dj-card-title">Messaggio sulla TV</h2>
+      <form class="dj-banner" id="banner-form">
+        <input type="text" id="banner" aria-label="Messaggio sulla TV" autocomplete="off">
+        <button class="btn btn-sm" type="submit">Mostra</button>
+        <button class="btn btn-sm" type="button" id="banner-clear">Togli</button>
+      </form>
+    </section>
+  </main>
+
+  <dialog class="dj-dialog" id="teams-dialog">
+    <form method="dialog" id="teams-form">
+      <h2>Squadre</h2>
+      <div class="dj-team-rows" id="team-rows"></div>
+      <button class="btn btn-sm" type="button" id="team-add">+ Aggiungi squadra</button>
+      <div class="dj-dialog-actions">
+        <button class="btn" type="button" id="teams-cancel">Annulla</button>
+        <button class="btn btn-solid-cyan" type="submit">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dj-dialog" id="confirm-dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="dj-dialog-actions">
+        <button class="btn" value="no" autofocus>Annulla</button>
+        <button class="btn btn-magenta" value="yes" id="confirm-yes"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="dj-locked" id="locked" hidden>
+    <p>La console è già aperta in un'altra scheda.<br>Usa quella, oppure chiudila per continuare qui.</p>
+  </div>
+
+  <div class="dj-toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>

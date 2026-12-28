@@ -22,6 +22,7 @@
 }
 
 :root {
+  color-scheme: dark;
   --bg-main: #0D0F1A;
   --bg-surface: #181C30;
   --bg-surface-hover: #202640;
@@ -101,4 +102,13 @@ svg.icon {
   display: inline-block;
   vertical-align: -0.125em;
   flex-shrink: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
 }

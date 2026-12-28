@@ -1,0 +1,630 @@
+/* DJ console: fits one laptop screen, reveal bar always in view. */
+
+body {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  transition: background var(--transition), border-color var(--transition);
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-bright);
+}
+
+.btn-sm {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.78rem;
+}
+
+.btn-magenta {
+  background: color-mix(in srgb, var(--accent-magenta) 16%, transparent);
+  border-color: color-mix(in srgb, var(--accent-magenta) 50%, transparent);
+}
+
+.btn-solid-gold,
+.btn-solid-gold:hover:not(:disabled) {
+  background: var(--accent-gold);
+  border-color: var(--accent-gold);
+  color: var(--bg-main);
+  font-weight: 700;
+}
+
+.btn-solid-cyan,
+.btn-solid-cyan:hover:not(:disabled) {
+  background: var(--accent-cyan);
+  border-color: var(--accent-cyan);
+  color: var(--bg-main);
+  font-weight: 700;
+}
+
+.btn-solid-gold:hover:not(:disabled),
+.btn-solid-cyan:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+input[type="text"] {
+  width: 100%;
+  min-width: 0;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  background: var(--bg-main);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- Top bar ---------- */
+
+.dj-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.75rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.dj-rounds,
+.dj-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.dj-round-btn {
+  padding: 0.38rem 0.65rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-main);
+  border: 1px solid transparent;
+}
+
+.dj-round-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--border-bright);
+}
+
+.dj-round-btn.active {
+  color: var(--text-primary);
+  border-color: var(--accent-cyan);
+  background: color-mix(in srgb, var(--accent-cyan) 18%, transparent);
+}
+
+.dj-tv-status {
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-right: 0.35rem;
+  color: var(--text-secondary);
+}
+
+.dj-tv-status::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: var(--accent-magenta);
+}
+
+.dj-tv-status.on::before {
+  background: var(--accent-green);
+}
+
+/* ---------- Columns ---------- */
+
+.dj-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr) 270px;
+  gap: 0.75rem;
+}
+
+.dj-card {
+  min-height: 0;
+  padding: 0.85rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.dj-scroll {
+  overflow-y: auto;
+}
+
+.dj-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+/* ---------- Teams ---------- */
+
+.dj-team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dj-team {
+  padding: 0.5rem 0.65rem;
+  background: var(--bg-main);
+  border: 1px solid var(--border-subtle);
+  border-left: 4px solid var(--t-color);
+  border-radius: var(--radius-sm);
+}
+
+.dj-team-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+
+.dj-team-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.dj-crown {
+  color: var(--accent-gold);
+}
+
+.dj-team-score {
+  font-family: var(--font-tv);
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--t-color);
+}
+
+.dj-score-btns {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.35rem;
+}
+
+.dj-score-btn {
+  padding: 0.35rem 0;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.dj-score-btn:hover:not(:disabled) {
+  background: var(--bg-surface-hover);
+  border-color: var(--border-bright);
+}
+
+/* ---------- Deck ---------- */
+
+.dj-deck {
+  display: flex;
+  flex-direction: column;
+}
+
+.dj-deck-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.dj-empty {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.dj-player,
+.dj-fallback {
+  padding: 0.9rem;
+  margin-bottom: 0.85rem;
+  background: var(--bg-main);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.dj-player-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.dj-play-btn {
+  display: grid;
+  place-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  font-size: 1.4rem;
+  color: var(--bg-main);
+  background: var(--accent-cyan);
+}
+
+.dj-time {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.dj-time .total {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.dj-audio-status {
+  flex: 1;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.dj-audio-status.on-air {
+  color: var(--accent-green);
+}
+
+.dj-volume {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.dj-volume input {
+  width: 100px;
+  accent-color: var(--accent-cyan);
+}
+
+.dj-timeline {
+  position: relative;
+  height: 12px;
+  margin-top: 1rem;
+  background: var(--border-subtle);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.dj-timeline-fill {
+  height: 100%;
+  width: 0;
+  background: var(--accent-cyan);
+  border-radius: var(--radius-pill);
+}
+
+.dj-timeline-mark {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  border-radius: 2px;
+}
+
+.dj-timeline-mark.start {
+  background: var(--accent-green);
+}
+
+.dj-timeline-mark.pause {
+  background: var(--accent-magenta);
+}
+
+.dj-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  border-color: var(--accent-gold);
+}
+
+.dj-fallback-links {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.dj-spoiler {
+  padding: 0.9rem;
+  background: var(--bg-elevated);
+  border: 1px dashed var(--border-bright);
+  border-radius: var(--radius-md);
+}
+
+.dj-spoiler-tag {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent-magenta);
+}
+
+.dj-track-title {
+  font-family: var(--font-tv);
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.dj-track-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.45rem;
+  color: var(--text-secondary);
+}
+
+.dj-track-meta strong {
+  font-size: 1.1rem;
+  color: var(--text-primary);
+}
+
+.dj-genre {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--g-color) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--g-color) 50%, transparent);
+  border-radius: var(--radius-pill);
+}
+
+.dj-deck-footer {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dj-shortcuts {
+  display: flex;
+  justify-content: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  margin-top: 0.6rem;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.dj-shortcuts kbd {
+  padding: 0.1rem 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  background: var(--bg-main);
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+}
+
+/* ---------- Timer, effects, banner ---------- */
+
+.dj-timer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.75rem;
+  margin-bottom: 0.9rem;
+  text-align: center;
+  background: var(--bg-main);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.dj-timer-num {
+  font-family: var(--font-tv);
+  font-size: 2.9rem;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--accent-cyan);
+}
+
+.dj-timer-num.urgent {
+  color: var(--accent-magenta);
+}
+
+.dj-timer-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 0.35rem;
+}
+
+.dj-sfx-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+  margin-bottom: 0.9rem;
+}
+
+.dj-sfx-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.65rem 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--sfx-color);
+  background: var(--bg-main);
+  border: 1px solid color-mix(in srgb, var(--sfx-color) 40%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.dj-sfx-btn:hover {
+  background: var(--bg-surface-hover);
+}
+
+.dj-sfx-btn.buzzer { --sfx-color: var(--accent-cyan); }
+.dj-sfx-btn.correct { --sfx-color: var(--accent-green); }
+.dj-sfx-btn.error { --sfx-color: var(--accent-magenta); }
+.dj-sfx-btn.timeup { --sfx-color: var(--accent-gold); }
+
+.dj-banner {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.dj-banner input {
+  grid-column: 1 / -1;
+}
+
+/* ---------- Dialogs, notices ---------- */
+
+.dj-dialog {
+  margin: auto;
+  width: min(560px, calc(100vw - 2rem));
+  padding: 1.25rem;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-lg);
+}
+
+.dj-dialog::backdrop {
+  background: color-mix(in srgb, var(--bg-main) 75%, transparent);
+}
+
+.dj-dialog h2 {
+  margin-bottom: 0.75rem;
+  font-family: var(--font-tv);
+  font-size: 1.3rem;
+}
+
+.dj-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+.dj-team-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.dj-team-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.dj-swatches {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.dj-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--t-color);
+  border: 3px solid var(--bg-surface);
+  opacity: 0.45;
+}
+
+.dj-swatch.active {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--text-primary);
+}
+
+.dj-locked {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  font-size: 1.2rem;
+  line-height: 1.6;
+  background: var(--bg-main);
+}
+
+.dj-toasts {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 245px; /* Stays inside the right column, clear of the deck buttons. */
+  pointer-events: none;
+}
+
+.dj-toast {
+  padding: 0.65rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-cyan);
+  border-radius: var(--radius-sm);
+}
+
+.dj-toast.error {
+  border-color: var(--accent-magenta);
+}
+
+/* Narrow windows: stack the columns and let the page scroll. */
+@media (max-width: 1000px) {
+  body {
+    height: auto;
+  }
+
+  .dj-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .dj-deck {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+}
