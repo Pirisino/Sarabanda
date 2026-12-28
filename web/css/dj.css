@@ -260,8 +260,8 @@ input[type="text"] {
 
 .dj-player,
 .dj-fallback {
-  padding: 0.9rem;
-  margin-bottom: 0.85rem;
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 0.65rem;
   background: var(--bg-main);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -277,8 +277,8 @@ input[type="text"] {
 .dj-play-btn {
   display: grid;
   place-content: center;
-  width: 52px;
-  height: 52px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   font-size: 1.4rem;
   color: var(--bg-main);
@@ -322,7 +322,7 @@ input[type="text"] {
 .dj-timeline {
   position: relative;
   height: 12px;
-  margin-top: 1rem;
+  margin-top: 0.8rem;
   background: var(--border-subtle);
   border-radius: var(--radius-pill);
   cursor: pointer;
@@ -364,7 +364,7 @@ input[type="text"] {
 }
 
 .dj-spoiler {
-  padding: 0.9rem;
+  padding: 0.7rem 0.9rem;
   background: var(--bg-elevated);
   border: 1px dashed var(--border-bright);
   border-radius: var(--radius-md);
@@ -412,6 +412,192 @@ input[type="text"] {
   background: color-mix(in srgb, var(--g-color) 18%, transparent);
   border: 1px solid color-mix(in srgb, var(--g-color) 50%, transparent);
   border-radius: var(--radius-pill);
+}
+
+.dj-points {
+  flex: 1;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.dj-lyrics {
+  margin-top: 0.55rem;
+  padding: 0.45rem 0.8rem;
+  background: color-mix(in srgb, var(--accent-gold) 8%, transparent);
+  border-left: 3px solid var(--accent-gold);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.dj-lyrics dt {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dj-lyrics .sing {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.dj-lyrics dd + dt {
+  margin-top: 0.4rem;
+}
+
+.dj-cues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.dj-cue {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--bg-main);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.dj-cue:hover {
+  border-color: var(--border-bright);
+}
+
+.dj-cue.active {
+  border-color: var(--accent-cyan);
+}
+
+.dj-cue .mono {
+  color: var(--text-secondary);
+}
+
+.dj-badge {
+  padding: 0.05rem 0.4rem;
+  font-size: 0.7rem;
+  color: var(--accent-gold);
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 50%, transparent);
+  border-radius: var(--radius-pill);
+}
+
+/* ---------- Calibration ---------- */
+
+.dj-calibration {
+  margin-top: 0.65rem;
+  font-size: 0.78rem;
+}
+
+.dj-calibration summary {
+  width: fit-content;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.dj-cal-status {
+  color: var(--accent-gold);
+}
+
+.dj-cal-status.done {
+  color: var(--accent-green);
+}
+
+.dj-cal-rows {
+  margin: 0.6rem 0;
+}
+
+.dj-cal-row {
+  display: grid;
+  grid-template-columns: 3.2rem 4.6rem repeat(4, auto);
+  justify-content: start;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+
+.dj-cal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+/* ---------- Hit Parade sides, genre picker ---------- */
+
+.dj-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.dj-side {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  background: var(--bg-main);
+  border: 2px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.dj-side.active {
+  border-color: var(--accent-cyan);
+}
+
+.dj-side-letter {
+  font-family: var(--font-tv);
+  font-size: 1.6rem;
+  font-weight: 900;
+  color: var(--accent-cyan);
+}
+
+.dj-side-song {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.dj-side-song > * {
+  display: block;
+}
+
+.dj-side-song span {
+  color: var(--text-secondary);
+}
+
+.dj-genre-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 0.6rem;
+}
+
+.dj-genre-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.9rem 0.5rem;
+  font-size: 0.85rem;
+  background: var(--bg-main);
+  border: 1px solid color-mix(in srgb, var(--g-color) 55%, transparent);
+  border-radius: var(--radius-md);
+}
+
+.dj-genre-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--g-color) 14%, var(--bg-main));
+}
+
+.dj-genre-btn .icon {
+  font-size: 1.7rem;
+  color: var(--g-color);
+}
+
+.dj-genre-btn span {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
 }
 
 .dj-deck-footer {

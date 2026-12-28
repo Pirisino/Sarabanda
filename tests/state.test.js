@@ -88,7 +88,7 @@ test('hit_parade: winner first, year only at the second step', () => {
 
 test('public state lists exactly the agreed fields', () => {
   assert.deepEqual(Object.keys(game.toPublicState({ ...loaded(), extra: 'x' })).sort(), [
-    'audioPlaying', 'banner', 'genres', 'reveal', 'revealStep', 'round', 'selectedGenre',
+    'audioPlaying', 'banner', 'final', 'genres', 'reveal', 'revealStep', 'round', 'selectedGenre', 'side',
     'teams', 'timer', 'trackIndex', 'trackTotal',
   ]);
 });
@@ -244,4 +244,172 @@ test('broken matches are refused with a readable reason', () => {
   badCue.rounds.tiebreak.tracks[1].cue_id = 'nope';
   assert.match(game.matchErrors(badCue)[0], /Spareggio, n. 2: la cue "nope"/);
   assert.throws(() => game.loadMatch(game.createState(), empty), /nessun brano/);
+});
+
+/* ---------- Phase 3 ---------- */
+
+test('hit_parade: without a verified ranking there is no winner and no source', () => {
+  const data = match();
+  Object.assign(data.rounds.hit_parade.challenges[0], { winner: null, chart: 'da verificare' });
+  const state = game.revealNext(game.setRound(game.loadMatch(game.createState(), data), 'hit_parade'));
+  const { reveal } = game.toPublicState(state);
+  assert.equal(reveal.winner, null);
+  assert.equal(reveal.chart, null);
+  delete data.rounds.hit_parade.challenges[1].year;
+  assert.match(game.matchErrors(data)[0], /n. 2: manca l'anno/);
+});
+
+test('hit_parade: the side picks the song, the next challenge starts from A', () => {
+  let state = enter('hit_parade');
+  assert.equal(game.currentTrack(state).song_id, 'SECRET-ha0');
+  assert.deepEqual(game.upcomingTracks(state).map((item) => item.song_id), ['SECRET-hb0', 'SECRET-ha1']);
+  state = game.setSide(game.setAudioPlaying(state, true), 'b');
+  assert.equal(game.currentTrack(state).song_id, 'SECRET-hb0');
+  assert.equal(state.audioPlaying, false);
+  assert.equal(game.toPublicState(state).side, 'b');
+  assert.doesNotMatch(publicText(state), /SECRET/);
+  state = game.moveTrack(state, 1);
+  assert.equal(game.currentTrack(state).song_id, 'SECRET-ha1');
+  assert.deepEqual(game.upcomingTracks(state).map((item) => item.song_id), ['SECRET-hb1']);
+  const warmup = enter('warmup');
+  assert.equal(game.setSide(warmup, 'b'), warmup);
+  assert.equal(game.toPublicState(warmup).side, null);
+});
+
+test('rounds with a time limit prepare the timer, a used one is left alone', () => {
+  assert.equal(enter('7x30').timer.total, 60);
+  assert.equal(enter('hit_parade').timer.total, 30);
+  const running = game.toggleTimer(enter('7x30'), 0);
+  assert.equal(game.setRound(game.setRound(running, 'warmup'), '7x30').timer, running.timer);
+  const paused = game.toggleTimer(running, 10_000);
+  assert.equal(game.setRound(game.setRound(paused, 'warmup'), '7x30').timer.remaining, 50);
+});
+
+test('each hit_parade challenge gets a fresh timer', () => {
+  const running = game.toggleTimer(enter('hit_parade'), 0);
+  assert.deepEqual(game.moveTrack(running, 1).timer, { total: 30, remaining: 30, endsAt: null, running: false });
+});
+
+test('cross_genre: a wrong choice gives the track back until the reveal', () => {
+  const drawn = enter('cross_genre');
+  const undone = game.undoDraw(drawn);
+  assert.equal(undone.selectedGenre, null);
+  assert.equal(game.trackIndex(undone), -1);
+  assert.equal(game.currentItem(game.drawGenre(undone, 'rock')), game.currentItem(drawn));
+  const revealed = game.revealNext(drawn);
+  assert.equal(game.undoDraw(revealed), revealed);
+  assert.equal(game.undoDraw(undone), undone);
+});
+
+test('ranking shares the place between equal scores', () => {
+  const teams = [2, 5, 0, 5].map((score, i) => ({ id: `t${i}`, score }));
+  assert.deepEqual(
+    game.ranking(teams).map(({ id, place }) => [id, place]),
+    [['t1', 1], ['t3', 1], ['t0', 3], ['t2', 4]],
+  );
+});
+
+test('the final ranking closes as soon as the game goes on', () => {
+  const empty = game.createState();
+  assert.equal(game.setFinal(empty, true), empty);
+  const shown = game.setFinal(enter('warmup'), true);
+  assert.equal(game.toPublicState(shown).final, true);
+  for (const next of [
+    game.moveTrack(shown, 1), game.revealNext(shown), game.setRound(shown, 'warmup'),
+    game.setRound(shown, 'tiebreak'), game.resetGame(shown),
+  ]) assert.equal(next.final, false);
+  assert.equal(game.setRound(shown, 'warmup').round, 'warmup');
+});
+
+/** A match whose first blind verse has two cues. */
+function cueMatch() {
+  const data = match();
+  data.rounds.blind_verse.tracks[0] = track('b0', {
+    cue_id: 'verse',
+    cues: [
+      { id: 'intro', label: 'Intro', rounds: ['warmup'], start_at: 0, pause_at: null },
+      { id: 'verse', label: 'Strofa', rounds: ['blind_verse'], start_at: 10, pause_at: 20, blind_verse: {} },
+    ],
+  });
+  return data;
+}
+const blind = () => game.setRound(game.loadMatch(game.createState(), cueMatch()), 'blind_verse');
+
+test('the DJ can switch cue; the next track goes back to its own', () => {
+  let state = blind();
+  assert.equal(game.currentCue(state).id, 'verse');
+  state = game.setCue(state, 'intro');
+  assert.equal(game.currentCue(state).start_at, 0);
+  assert.equal(game.setCue(state, 'nope'), state);
+  state = game.moveTrack(game.moveTrack(state, 1), -1);
+  assert.equal(game.currentCue(state).id, 'verse');
+});
+
+test('calibration changes the active cue, never the match', () => {
+  const start = blind();
+  const before = JSON.stringify(start.match);
+  let state = game.editCue(start, { pause_at: 19.4499 });
+  assert.equal(game.currentCue(state).pause_at, 19.4);
+  assert.equal(game.currentCue(state).start_at, 10);
+  state = game.editCue(state, { calibrated: true });
+  assert.equal(game.currentCue(state).calibrated, true);
+  assert.equal(game.editCue(state, { start_at: 11 }).cueEdits['SECRET-b0'].verse.calibrated, false);
+  assert.equal(JSON.stringify(state.match), before);
+  assert.throws(() => game.editCue(state, { start_at: 19.4 }), /Lo stop deve venire dopo/);
+  assert.equal(game.editCue(state, { start_at: -3 }).cueEdits['SECRET-b0'].verse.start_at, 0);
+  assert.equal(game.countEdits(state), 1);
+  state = game.revertCue(state);
+  assert.deepEqual(state.cueEdits, {});
+  assert.equal(game.currentCue(state).pause_at, 20);
+});
+
+test('the exported patch has the format of apply_cues.py', () => {
+  const state = game.editCue(blind(), { pause_at: 19.4, calibrated: true });
+  assert.deepEqual(game.cuesPatch(state), {
+    schema_version: '1.1',
+    patches: [{
+      song_id: 'SECRET-b0',
+      cues: [{ id: 'verse', start_at: 10, pause_at: 19.4, calibrated: true, label: 'Strofa', rounds: ['blind_verse'] }],
+    }],
+  });
+});
+
+test('calibration survives reset and reload, until a match contains it', () => {
+  const state = game.editCue(blind(), { pause_at: 19.4, calibrated: true });
+  assert.equal(game.countEdits(game.resetGame(state)), 1);
+  assert.equal(game.countEdits(game.restoreState(JSON.parse(JSON.stringify(state)))), 1);
+  assert.equal(game.countEdits(game.loadMatch(state, cueMatch())), 1);
+  assert.equal(game.countEdits(game.loadMatch(state, match())), 1);
+  const applied = cueMatch();
+  Object.assign(applied.rounds.blind_verse.tracks[0].cues[1], { pause_at: 19.4, calibrated: true });
+  assert.equal(game.countEdits(game.loadMatch(state, applied)), 0);
+});
+
+test('a blind verse cannot lose its stop, other cues can', () => {
+  const state = blind();
+  assert.throws(() => game.editCue(state, { pause_at: null }), /obbligatorio/);
+  const intro = game.editCue(game.setCue(state, 'intro'), { pause_at: 5 });
+  assert.equal(game.currentCue(game.editCue(intro, { pause_at: null })).pause_at, null);
+});
+
+test('the export asks for --force only to change a calibrated cue', () => {
+  const state = game.editCue(blind(), { pause_at: 19.4 });
+  assert.equal(game.editsNeedForce(state), false);
+  const data = cueMatch();
+  data.rounds.blind_verse.tracks[0].cues[1].calibrated = true;
+  assert.equal(game.editsNeedForce(game.loadMatch(state, data)), true);
+});
+
+test('cross_genre: a wrong click on another round keeps the drawn track', () => {
+  const drawn = enter('cross_genre');
+  const away = game.setRound(drawn, 'warmup');
+  assert.equal(game.toPublicState(away).selectedGenre, null);
+  assert.equal(game.undoDraw(away), away);
+  assert.equal(game.currentItem(game.setRound(away, 'cross_genre')), game.currentItem(drawn));
+});
+
+test('time left from hit_parade does not enter the 7x30', () => {
+  const paused = game.toggleTimer(game.toggleTimer(enter('hit_parade'), 0), 18_000);
+  assert.equal(paused.timer.remaining, 12);
+  assert.equal(game.setRound(paused, '7x30').timer.remaining, 60);
 });

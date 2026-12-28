@@ -14,6 +14,7 @@
     <nav class="dj-rounds" id="rounds" aria-label="Manche"></nav>
     <div class="dj-topbar-right">
       <span class="dj-tv-status" id="tv-status">TV non connessa</span>
+      <button class="btn btn-sm" id="final" aria-pressed="false">Classifica finale</button>
       <button class="btn btn-sm" id="open-tv"><svg class="icon"><use href="assets/icons.svg#icon-ui-tv"/></svg> Apri TV</button>
       <button class="btn btn-sm" id="edit-teams">Squadre</button>
       <button class="btn btn-sm" id="load-match">Carica partita</button>
@@ -34,11 +35,18 @@
     <section class="dj-card dj-deck" aria-label="Brano attivo">
       <div class="dj-empty" id="empty"></div>
 
+      <h2 class="dj-card-title" id="deck-head" hidden>
+        <span id="deck-title"></span>
+        <span class="dj-points" id="deck-points"></span>
+        <span class="mono" id="deck-progress"></span>
+      </h2>
+
+      <div class="dj-deck-body" id="genre-picker" hidden>
+        <div class="dj-genre-grid" id="genre-grid"></div>
+      </div>
+
       <div class="dj-deck-body" id="deck" hidden>
-        <h2 class="dj-card-title">
-          <span id="deck-title"></span>
-          <span class="mono" id="deck-progress"></span>
-        </h2>
+        <div class="dj-sides" id="sides" hidden></div>
 
         <div class="dj-player" id="player">
           <div class="dj-player-controls">
@@ -53,6 +61,16 @@
             <div class="dj-timeline-mark start" id="mark-start"></div>
             <div class="dj-timeline-mark pause" id="mark-pause"></div>
           </div>
+          <details class="dj-calibration" id="calibration">
+            <summary><span id="cal-label"></span> <span class="dj-cal-status" id="cal-status"></span></summary>
+            <div class="dj-cal-rows" id="cal-rows"></div>
+            <div class="dj-cal-actions">
+              <button class="btn btn-sm" id="cal-test">Prova taglio</button>
+              <button class="btn btn-sm" id="cal-done">Segna come calibrata</button>
+              <button class="btn btn-sm" id="cal-revert">Ripristina</button>
+              <button class="btn btn-sm btn-solid-cyan" id="cal-export"></button>
+            </div>
+          </details>
         </div>
 
         <div class="dj-fallback" id="fallback" hidden>
@@ -65,7 +83,15 @@
           <div class="dj-spoiler-tag"><svg class="icon"><use href="assets/icons.svg#icon-ui-hidden"/></svg> <span id="spoiler-tag"></span></div>
           <div class="dj-track-title" id="track-title"></div>
           <div class="dj-track-meta" id="track-meta"></div>
+          <dl class="dj-lyrics" id="lyrics" hidden>
+            <dt>Si ferma dopo</dt>
+            <dd id="stop-after"></dd>
+            <dt>Da cantare</dt>
+            <dd class="sing" id="next-lyric"></dd>
+          </dl>
         </div>
+
+        <div class="dj-cues" id="cues" role="group" aria-label="Punti di partenza"></div>
       </div>
 
       <div class="dj-deck-footer">
@@ -78,6 +104,7 @@
         <span><kbd>T</kbd> Timer</span>
         <span><kbd>→</kbd> Succ</span>
         <span><kbd>R</kbd> Rivela</span>
+        <span id="side-keys" hidden><kbd>A</kbd> <kbd>B</kbd> Brano</span>
       </div>
     </section>
 

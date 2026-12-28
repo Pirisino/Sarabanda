@@ -11,6 +11,9 @@ const TOAST_MS = 4000;
 const ERROR_TOAST_MS = 10000;
 const TIMER_PRESETS = [30, 60, 90];
 const URGENT_SECONDS = 10;
+const NUDGE_SECONDS = 0.1;
+/** How much of the song plays before the cut when the DJ tries it. */
+const CUT_PREVIEW_SECONDS = 3;
 const SCORE_STEPS = [-1, 1, 2, 3];
 const SFX_BUTTONS = [
   { name: 'buzzer', label: 'Buzzer', icon: 'ui-buzzer' },
@@ -36,10 +39,16 @@ let audioLoading = false;
 /** Single entry point for every change: draws, sends to the TV, saves. */
 function update(next) {
   if (next === state) return;
-  const trackChanged = game.currentItem(next) !== game.currentItem(state);
+  const trackChanged = game.currentTrack(next) !== game.currentTrack(state);
+  const cueChanged = game.currentCue(next)?.id !== game.currentCue(state)?.id;
   state = next;
   publish();
-  if (trackChanged) loadAudio();
+  if (trackChanged) {
+    loadAudio();
+  } else {
+    applyCue();
+    if (cueChanged) deck.restart(); // Keeps playing: jumping to the chorus is a hint.
+  }
   render();
 }
 
@@ -54,7 +63,16 @@ function publish() {
 
 /* ---------- Audio ---------- */
 
-const activeCue = (track) => track.cues.find((cue) => cue.id === track.cue_id);
+let appliedCue = '';
+
+/** Passes the times of the active cue to the player, only when they change. */
+function applyCue() {
+  const cue = game.currentCue(state);
+  const key = cue ? `${cue.start_at}|${cue.pause_at}` : '';
+  if (!cue || key === appliedCue) return;
+  appliedCue = key;
+  deck.setCue({ startAt: cue.start_at ?? 0, pauseAt: cue.pause_at ?? null });
+}
 
 function audioUrl(track) {
   const file = track?.sources?.local_file;
@@ -62,23 +80,25 @@ function audioUrl(track) {
 }
 
 async function loadAudio() {
-  const track = game.currentItem(state);
+  const track = game.currentTrack(state);
   const url = audioUrl(track);
-  const nextUrl = audioUrl(game.nextItem(state));
+  const nextUrls = game.upcomingTracks(state).map(audioUrl).filter(Boolean);
   audioError = null;
   audioLoading = url !== null;
-  deck.keepOnly([url, nextUrl]);
+  deck.keepOnly([url, ...nextUrls]);
   if (!url) {
     deck.unload();
     if (track) audioError = 'Questo brano non ha un file MP3';
     return;
   }
-  const cue = activeCue(track);
-  const loaded = await deck.load(url, { startAt: cue.start_at ?? 0, pauseAt: cue.pause_at ?? null });
-  if (track !== game.currentItem(state)) return; // The DJ has moved on: a newer load is in charge.
+  applyCue();
+  const loaded = await deck.load(url);
+  if (track !== game.currentTrack(state)) return; // The DJ has moved on: a newer load is in charge.
   audioLoading = false;
   if (loaded || audioError) renderDeck();
-  if (nextUrl) deck.preload(nextUrl);
+  // In the final rush the next song must start by itself.
+  if (loaded && state.round === '7x30' && state.timer.running) deck.play();
+  nextUrls.forEach((nextUrl) => deck.preload(nextUrl));
 }
 
 function onAudioError(message) {
@@ -102,11 +122,13 @@ function render() {
 function renderTopbar() {
   $('rounds').replaceChildren(...game.ROUNDS.map((round) => el('button', {
     className: `dj-round-btn${round.id === state.round ? ' active' : ''}`,
-    disabled: !state.match || !round.ready,
-    title: round.ready ? '' : 'Disponibile dalla fase 3',
+    disabled: !state.match,
     onclick: () => update(game.setRound(state, round.id)),
   }, round.title)));
   $('load-match').classList.toggle('btn-solid-cyan', !state.match);
+  $('final').disabled = !state.match;
+  $('final').classList.toggle('btn-solid-gold', state.final);
+  $('final').ariaPressed = String(state.final);
 }
 
 function renderTeams() {
@@ -128,36 +150,130 @@ function renderTeams() {
 }
 
 function renderDeck() {
-  const track = game.currentItem(state);
+  const track = game.currentTrack(state);
+  const drawing = state.round === 'cross_genre';
+  const picking = drawing && !track;
   $('deck').hidden = !track;
-  $('empty').hidden = Boolean(track);
+  $('genre-picker').hidden = !picking;
+  $('empty').hidden = Boolean(track) || picking;
   $('empty').textContent = state.match
     ? 'Partita caricata. Scegli una manche in alto per iniziare.'
     : 'Carica il file della partita, dalla cartella matches.';
-  $('prev').disabled = !game.canMove(state, -1);
-  $('next').disabled = !game.canMove(state, 1);
+  $('prev').disabled = drawing ? !game.canUndoDraw(state) : !game.canMove(state, -1);
+  $('prev').textContent = drawing ? 'Annulla scelta' : '← Prec';
+  $('next').disabled = drawing ? !track : !game.canMove(state, 1);
+  $('next').textContent = drawing ? 'Generi →' : 'Succ →';
   $('reveal').disabled = !game.canReveal(state);
-  $('reveal').textContent = track && !game.canReveal(state) ? 'Rivelato' : 'Rivela su TV';
-  if (!track) return;
+  $('reveal').textContent = revealLabel(track);
+  $('side-keys').hidden = state.round !== 'hit_parade';
 
   const meta = game.roundMeta(state.round);
+  $('deck-head').hidden = !meta;
+  if (!meta) return;
+  const position = game.trackIndex(state) + 1;
   $('deck-title').textContent = meta.title;
-  $('deck-progress').textContent = `${meta.item} ${game.trackIndex(state) + 1} / ${game.trackTotal(state)}`;
+  $('deck-points').textContent = meta.points;
+  $('deck-progress').textContent = drawing
+    ? `Brani usati ${position} / ${game.trackTotal(state)}`
+    : `${meta.item} ${position} / ${game.trackTotal(state)}`;
+  if (picking) renderGenrePicker();
+  if (!track) return;
 
-  $('spoiler-tag').textContent = state.revealStep > 0 ? 'Visibile sulla TV' : 'Solo DJ, nascosto sulla TV';
-  $('track-title').textContent = track.title;
+  $('spoiler-tag').textContent = spoilerLabel();
+  renderSides();
+  if (state.round === 'hit_parade') renderChallenge(game.currentItem(state));
+  else renderSong(track);
+  const lyrics = game.currentCue(state).blind_verse;
+  $('lyrics').hidden = !lyrics;
+  $('stop-after').textContent = lyrics?.stop_after ?? '';
+  $('next-lyric').textContent = lyrics?.next_lyric ?? '';
+  renderCues();
+  renderPlayer(track);
+}
+
+function revealLabel(track) {
+  if (track && !game.canReveal(state)) return 'Rivelato';
+  if (state.round !== 'hit_parade') return 'Rivela su TV';
+  return state.revealStep === 0 ? 'Rivela vincitore' : 'Rivela anno';
+}
+
+function spoilerLabel() {
+  if (state.revealStep === 0) return 'Solo DJ, nascosto sulla TV';
+  return game.canReveal(state) ? 'Vincitore visibile sulla TV, anno nascosto' : 'Visibile sulla TV';
+}
+
+function renderSong(track) {
   const genre = state.match.genres[track.genre];
+  $('track-title').textContent = track.title;
   $('track-meta').replaceChildren(
     el('strong', {}, track.artist),
     el('span', { className: 'dj-genre', vars: { '--g-color': genre?.color ?? 'currentColor' } },
       icon(`genre-${track.genre}`), genre?.label ?? track.genre),
     el('span', { className: 'mono' }, String(track.year ?? '')),
   );
-  renderPlayer(track);
+}
+
+function renderChallenge({ winner, year, chart }) {
+  $('track-title').textContent = winner
+    ? `Vince ${winner.toUpperCase()}, anno ${year}`
+    : `Anno ${year}, vincitore da verificare`;
+  $('track-meta').replaceChildren(el('span', {}, winner
+    ? `Fonte: ${chart}`
+    : 'Mancano le posizioni in classifica in hit_parade.json: assegna solo i punti dell\'anno.'));
+}
+
+/** hit_parade: the two songs, a click puts one in the player. */
+function renderSides() {
+  const challenge = state.round === 'hit_parade' ? game.currentItem(state) : null;
+  $('sides').hidden = !challenge;
+  if (!challenge) return;
+  $('sides').replaceChildren(...['a', 'b'].map((side) => {
+    const { title, artist, peak } = challenge[`song_${side}`];
+    const active = side === state.side;
+    return el('button', {
+      className: `dj-side${active ? ' active' : ''}`,
+      ariaPressed: String(active),
+      onclick: () => update(game.setSide(state, side)),
+    },
+    el('span', { className: 'dj-side-letter' }, side.toUpperCase()),
+    el('span', { className: 'dj-side-song' }, el('strong', {}, title), el('span', {}, artist)),
+    el('span', { className: 'mono' }, peak ? `n. ${peak}` : 'n. ?'));
+  }));
+}
+
+function renderGenrePicker() {
+  $('genre-grid').replaceChildren(...game.toPublicState(state).genres.map(({ id, label, color, left }) => el('button', {
+    className: 'dj-genre-btn',
+    disabled: left === 0,
+    vars: { '--g-color': color ?? 'currentColor' },
+    onclick: () => update(game.drawGenre(state, id)),
+  },
+  icon(`genre-${id}`),
+  el('strong', {}, label),
+  el('span', {}, left === 0 ? 'Esaurito' : left === 1 ? '1 brano' : `${left} brani`))));
+}
+
+function renderCues() {
+  const cues = game.currentCues(state);
+  const activeId = game.currentCue(state).id;
+  $('cues').hidden = cues.length < 2;
+  $('cues').replaceChildren(...cues.map((cue) => el('button', {
+    className: `dj-cue${cue.id === activeId ? ' active' : ''}`,
+    ariaPressed: String(cue.id === activeId),
+    onclick: () => update(game.setCue(state, cue.id)),
+  },
+  el('span', {}, cue.label ?? cue.id),
+  el('span', { className: 'mono' }, cueTimes(cue)),
+  cue.pause_at && !cue.calibrated && el('span', { className: 'dj-badge' }, 'Da calibrare'))));
+}
+
+function cueTimes(cue) {
+  const start = formatPosition(cue.start_at ?? 0);
+  return cue.pause_at ? `${start} – ${formatPosition(cue.pause_at)}` : start;
 }
 
 function renderPlayer(track) {
-  const cue = activeCue(track);
+  const cue = game.currentCue(state);
   $('player').hidden = audioError !== null;
   $('fallback').hidden = audioError === null;
   if (audioError !== null) {
@@ -179,7 +295,78 @@ function renderPlayer(track) {
   $('duration').textContent = duration ? `/ ${formatPosition(duration)}` : '';
   place($('mark-start'), cue.start_at ?? 0);
   place($('mark-pause'), cue.pause_at ?? null);
+  renderCalibration(cue);
   renderTime();
+}
+
+function renderCalibration(cue) {
+  const edits = game.countEdits(state);
+  // Only a cut must be exact: without one, an unchecked start is no cause for alarm.
+  $('cal-label').textContent = cue.pause_at ? 'Calibra il taglio:' : 'Calibra il punto di partenza';
+  $('cal-status').textContent = cue.calibrated ? 'calibrato' : cue.pause_at ? 'da calibrare' : '';
+  $('cal-status').classList.toggle('done', Boolean(cue.calibrated));
+  const row = (label, field) => {
+    const time = cue[field] ?? null;
+    const button = (text, ariaLabel, value, disabled = false) => el('button', {
+      className: 'btn btn-sm',
+      ariaLabel: `${label}: ${ariaLabel}`,
+      disabled: disabled || !deck.ready,
+      onclick: () => editCue({ [field]: value() }),
+    }, text);
+    return el('div', { className: 'dj-cal-row' },
+      el('span', {}, label),
+      el('span', { className: 'mono' }, time === null ? 'nessuno' : formatPosition(time)),
+      button('Segna qui', 'segna qui', () => deck.currentTime),
+      button('−0,1', 'un decimo prima', () => time - NUDGE_SECONDS, !time),
+      button('+0,1', 'un decimo dopo', () => time + NUDGE_SECONDS, time === null),
+      field === 'pause_at' && button('Togli', 'togli', () => null, time === null || Boolean(cue.rounds?.includes('blind_verse'))));
+  };
+  $('cal-rows').replaceChildren(row('Inizio', 'start_at'), row('Stop', 'pause_at'));
+  $('cal-test').disabled = !deck.ready || !cue.pause_at;
+  $('cal-done').disabled = Boolean(cue.calibrated);
+  $('cal-revert').disabled = !game.isCueEdited(state);
+  $('cal-export').disabled = edits === 0;
+  $('cal-export').textContent = `Esporta modifiche (${edits})`;
+}
+
+function editCue(change) {
+  try {
+    update(game.editCue(state, change));
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function testCut() {
+  const cue = game.currentCue(state);
+  deck.seek(Math.max(cue.start_at ?? 0, cue.pause_at - CUT_PREVIEW_SECONDS));
+  deck.play();
+}
+
+/** Saves the calibration where apply_cues.py looks for it: the DJ picks the data folder. */
+async function exportCues() {
+  const text = `${JSON.stringify(game.cuesPatch(state), null, 2)}\n`;
+  const name = 'cues_patch.json';
+  try {
+    if (window.showSaveFilePicker) {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: name,
+        types: [{ description: 'Calibrazione', accept: { 'application/json': ['.json'] } }],
+      });
+      const file = await handle.createWritable();
+      await file.write(text);
+      await file.close();
+    } else {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      el('a', { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    toast(`Esportato. Con il file in data/, esegui apply_cues.py${game.editsNeedForce(state) ? ' --force' : ''} e poi rigenera la partita.`);
+  } catch (error) {
+    if (error.name === 'AbortError') return; // The DJ closed the dialog.
+    console.error('Esportazione fallita', error);
+    toast(`Calibrazione non esportata: ${error.message}`, true);
+  }
 }
 
 /** Runs on every animation frame while playing: keep it light. */
@@ -216,6 +403,7 @@ function tickTimer() {
   if (next !== state) {
     update(next);
     sfx('timeup');
+    if (state.round === '7x30') deck.pause();
   } else if (state.timer.running) {
     renderTimer();
   }
@@ -329,11 +517,29 @@ async function resetGame() {
 }
 
 const revealNext = () => update(game.revealNext(state));
-const nextTrack = () => update(game.moveTrack(state, 1));
+const inGenres = () => state.round === 'cross_genre';
+const nextTrack = () => {
+  if (!inGenres()) update(game.moveTrack(state, 1));
+  else if (state.selectedGenre) update(game.clearGenre(state));
+};
+const previousTrack = () => update(inGenres() ? game.undoDraw(state) : game.moveTrack(state, -1));
 const toggleTimer = () => update(game.toggleTimer(state, Date.now()));
 const togglePlay = () => deck.toggle();
 
-const SHORTCUTS = { ' ': togglePlay, t: toggleTimer, r: revealNext, ArrowRight: nextTrack };
+function toggleFinal() {
+  update(game.setFinal(state, !state.final));
+  const first = game.leaders(state.teams);
+  if (state.final && first.length > 1) toast('Parità in testa: gioca lo Spareggio');
+}
+
+const SHORTCUTS = {
+  ' ': togglePlay,
+  t: toggleTimer,
+  r: revealNext,
+  ArrowRight: nextTrack,
+  a: () => update(game.setSide(state, 'a')),
+  b: () => update(game.setSide(state, 'b')),
+};
 
 function onKey(event) {
   // Ctrl+R must reload the page, not reveal the answer.
@@ -369,9 +575,14 @@ function bindControls() {
   on('undo-score', () => update(game.undoScore(state)));
   on('play', togglePlay);
   on('restart', () => deck.restart());
-  on('prev', () => update(game.moveTrack(state, -1)));
+  on('prev', previousTrack);
   on('next', nextTrack);
   on('reveal', revealNext);
+  on('final', toggleFinal);
+  on('cal-test', testCut);
+  on('cal-done', () => editCue({ calibrated: true }));
+  on('cal-revert', () => update(game.revertCue(state)));
+  on('cal-export', exportCues);
   on('timer-toggle', toggleTimer);
   on('timer-reset', () => update(game.resetTimer(state)));
   on('team-add', addTeam);
