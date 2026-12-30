@@ -630,6 +630,15 @@ test('elsewhere the music stops at the end of the cue, never in the blind verse 
   assert.equal(game.stopAt(loaded()), null);
 });
 
+test('7x30: teams beyond the sets of the match are counted', () => {
+  const teams = (state, count) => game.setTeams(state, game.defaultTeams(count));
+  assert.equal(game.teamsWithoutSet(teams(loaded(), 2)), 0); // Two sets.
+  assert.equal(game.teamsWithoutSet(teams(loaded(), 5)), 3);
+  assert.equal(game.teamsWithoutSet(enter('7x30')), 2); // One is playing, one can still play.
+  assert.equal(game.teamsWithoutSet(enter('guess')), 0);
+  assert.equal(game.teamsWithoutSet(game.createState()), 0);
+});
+
 test('auction: a removed team loses its bid, not its seconds', () => {
   const state = game.setBid(enter('auction'), { teamId: 't4', seconds: 3 });
   assert.deepEqual(game.setTeams(state, state.teams.slice(0, 2)).bid, { teamId: null, seconds: 3 });

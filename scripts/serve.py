@@ -1,9 +1,10 @@
 """Local web server for the console and the TV. Run: python scripts/serve.py
 
-Besides the files it answers three requests of the console:
-GET  /api/filters                                    themes for a simple match, and how songs fall in them
-POST /api/new-match?mode=full|simple&themes=a,b      creates a match and returns it
-POST /api/save-cues                                  writes the cues edited by the DJ into songs.json
+Besides the files it answers four requests of the console:
+GET  /api/filters                        themes, and how songs fall in them
+GET  /api/preview?themes=a,b&teams=4     how long a full match on these themes would be, or why it cannot be
+POST /api/new-match?mode=full|simple     creates a match and returns it; also themes, teams, seed
+POST /api/save-cues                      writes the cues edited by the DJ into songs.json
 """
 
 from __future__ import annotations
@@ -21,12 +22,15 @@ from urllib.parse import parse_qs, urlsplit
 from apply_cues import save_patch
 from common import SONGS_PATH, Json, SarabandaError, in_theme, load_json, setup_console
 from generate_match import (
+    DEFAULT_TEAMS,
     GUESS_COUNT,
     MIN_THEMED_SONGS,
     MODES,
+    TEAM_COUNTS,
     TIEBREAK_COUNT,
     create_next_match,
     guess_songs,
+    preview_match,
 )
 from validate_data import data_errors
 
@@ -73,11 +77,13 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self) -> None:
-        if urlsplit(self.path).path != "/api/filters":
+        actions = {"/api/filters": filters, "/api/preview": self._preview}
+        action = actions.get(urlsplit(self.path).path)
+        if action is None:
             super().do_GET()
             return
         try:
-            self._send_json(200, filters())
+            self._send_json(200, action())
         except (SarabandaError, OSError) as error:
             self._send_json(500, {"error": str(error)})
 
@@ -100,12 +106,30 @@ class Handler(SimpleHTTPRequestHandler):
             return
         self._send_json(200, result)
 
+    def _query(self, name: str, default: str = "") -> str:
+        return parse_qs(urlsplit(self.path).query).get(name, [default])[0]
+
+    def _teams(self) -> int:
+        teams = self._query("teams", str(DEFAULT_TEAMS))
+        if teams not in map(str, TEAM_COUNTS):
+            raise SarabandaError(f"Numero di squadre non valido: {teams}")
+        return int(teams)
+
+    def _preview(self) -> Json:
+        try:
+            return preview_match(self._query("themes"), self._teams())
+        except SarabandaError as error:
+            return {"reason": str(error)}  # An answer like any other: the DJ is still choosing.
+
     def _new_match(self) -> Json:
-        query = parse_qs(urlsplit(self.path).query)
-        mode, themes = (query.get(name, [default])[0] for name, default in (("mode", "full"), ("themes", "")))
+        mode, seed = self._query("mode", "full"), self._query("seed")
         if mode not in MODES:
             raise SarabandaError(f"Modalità sconosciuta: {mode}")
-        return create_next_match(mode, themes=themes)
+        if seed and not seed.isdecimal():
+            raise SarabandaError(f"Seme non valido: {seed}")
+        return create_next_match(
+            mode, themes=self._query("themes"), teams=self._teams(), seed=int(seed) if seed else None
+        )
 
     def _save_cues(self) -> Json:
         length = int(self.headers.get("Content-Length") or 0)

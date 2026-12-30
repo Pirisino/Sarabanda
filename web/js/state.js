@@ -539,6 +539,13 @@ const dropRun = (state) => ({
 /** How many songs the run at this position has. */
 export const runLength = (state, position) => setsOf(state)[position]?.length ?? 0;
 
+/** Teams left without songs: a match on some themes has sets only for the teams it was created for. */
+export function teamsWithoutSet(state) {
+  if (!state.match || !roundIds(state.match).includes('7x30')) return 0;
+  const waiting = state.teams.filter((team) => !hasPlayed(state, team.id)).length;
+  return Math.max(0, waiting - (setsOf(state).length - state.runs.length));
+}
+
 export const hasPlayed = (state, teamId) => state.runs.some((run) => run.teamId === teamId);
 
 export const canStartRun = (state, teamId) => state.round === '7x30' && !activeRun(state)

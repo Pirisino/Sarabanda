@@ -932,6 +932,10 @@ input[type="text"] {
   accent-color: var(--accent-cyan);
 }
 
+.dj-themes {
+  margin-top: 0.9rem;
+}
+
 .dj-themes fieldset {
   margin-top: 0.9rem;
   border: 0;

@@ -62,7 +62,7 @@ Le opzioni di ogni script sono in `--help`.
 2. In `data/songs.json` copia una voce esistente e cambia i dati:
    - `genre`: una delle chiavi di `genres`.
    - `chart`: anno e posizione nella Top 100 annuale di [Hit Parade Italia](https://www.hitparadeitalia.it), oppure `null`.
-   - `tags`: servono ai temi della partita semplice, definiti in `themes`. `strumentale` esclude il brano dalla Strofa cieca.
+   - `tags`: servono ai temi delle partite, definiti in `themes`. `strumentale` esclude il brano dalla Strofa cieca.
    - `fast_intro`: `true` se si riconosce dai primi secondi. Solo questi brani entrano nel 7x30 e nell'Asta musicale.
    - `cues`: le tranche, con inizio e fine. Con `[]` il brano parte dall'inizio.
 3. Esegui `python scripts/measure_silence.py` e poi `python scripts/validate_data.py`.

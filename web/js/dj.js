@@ -373,7 +373,9 @@ function renderPicker() {
       return teamChip(team, note, active?.teamId === team.id, !game.canStartRun(state, team.id),
         () => update(game.startRun(state, team.id)));
     }));
-    $('picker-note').textContent = active && !active.started ? 'Premi Via! quando la squadra è pronta: partono insieme tempo e musica.' : '';
+    $('picker-note').textContent = active && !active.started
+      ? 'Premi Via! quando la squadra è pronta: partono insieme tempo e musica.'
+      : rushShortage();
     return;
   }
   // Changing the bid restarts the song: not while the audience is listening.
@@ -386,6 +388,17 @@ function renderPicker() {
   $('picker-note').textContent = game.isBidReady(state)
     ? 'La musica si ferma da sola. Se sbagliano, premi di nuovo Spazio: chi si prenota può rubare.'
     : '';
+}
+
+function rushShortage() {
+  const missing = game.teamsWithoutSet(state);
+  return missing === 0 ? '' : `Il 7x30 di questa partita non ha brani per ${missing === 1 ? 'una squadra' : `${missing} squadre`}.`;
+}
+
+/** Said as soon as it happens, not when the round has already come. */
+function warnRushShortage() {
+  const text = rushShortage();
+  if (text) toast(`${text} Per farle giocare tutte crea una nuova partita`, true);
 }
 
 /** 7x30: the lowest team among those still to play, the one that should start. */
@@ -715,7 +728,7 @@ function checkMatch(match) {
   if (errors.length > 0) throw new Error(errors.slice(0, 3).join('; '));
 }
 
-/** Themes offered for a simple match, null until the server answers. */
+/** Themes offered for a new match, null until the server answers. */
 let filters = null;
 let filtersError = '';
 const chosenThemes = new Set();
@@ -724,9 +737,7 @@ const chosenMode = () => document.querySelector('input[name="mode"]:checked').va
 /** Asked again at every opening: the archive may have changed. */
 async function loadThemes() {
   try {
-    const response = await fetch('/api/filters');
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
+    const result = await request('/api/filters');
     filters = result;
     filtersError = '';
     const known = new Set(result.themes.map((theme) => theme.id));
@@ -734,7 +745,7 @@ async function loadThemes() {
   } catch (error) {
     console.error('Temi non caricati', error);
     filters = null;
-    filtersError = 'Temi non disponibili: avvia il server con python scripts/serve.py';
+    filtersError = `Temi non disponibili: ${error.message}`;
     chosenThemes.clear();
   }
   renderThemes();
@@ -749,13 +760,10 @@ function countSongs(chosen) {
 }
 
 function renderThemes() {
-  const simple = chosenMode() === 'simple';
-  $('themes').hidden = !simple;
-  $('new-match-create').disabled = false;
-  if (!simple) return;
   if (!filters) {
     $('theme-groups').replaceChildren();
     $('theme-count').textContent = filtersError || 'Carico i temi…';
+    $('new-match-create').disabled = false; // A match without themes is still possible.
     return;
   }
   const groups = Object.entries(Object.groupBy(filters.themes, (theme) => theme.group));
@@ -774,10 +782,42 @@ function renderThemes() {
   renderThemeCount();
 }
 
+/** Full match on the chosen themes, as the server would create it: {seed, songs, rounds}. */
+let preview = null;
+let previewId = 0;
+
+/** Only the server knows how the songs fit in the five rounds. */
+async function previewFull() {
+  const id = ++previewId;
+  preview = null;
+  $('theme-count').textContent = 'Controllo i brani…';
+  $('new-match-create').disabled = true;
+  const query = new URLSearchParams({ themes: [...chosenThemes].join(','), teams: state.teams.length });
+  const result = await request(`/api/preview?${query}`).catch((error) => ({ reason: error.message }));
+  if (id !== previewId) return; // The DJ has changed the choice meanwhile.
+  if (result.reason) {
+    $('theme-count').textContent = `${result.reason} Aggiungi un tema dello stesso gruppo o scegli la partita semplice.`;
+    return;
+  }
+  preview = result;
+  const { warmup, blind_verse: blind, hit_parade: charts, auction, '7x30': sets } = result.rounds;
+  $('theme-count').textContent = `La partita userà ${result.songs} brani: ${warmup} da indovinare, ${blind} per la Strofa cieca, `
+    + `${charts} sfide di Hit Parade, ${auction} all'Asta e un 7x30 fino a ${sets} squadre, più lo spareggio.`;
+  $('new-match-create').disabled = false;
+}
+
 function renderThemeCount() {
+  const simple = chosenMode() === 'simple';
+  previewId += 1; // An answer still on its way is for another choice.
   if (chosenThemes.size === 0) {
-    $('theme-count').textContent = 'Nessun tema scelto: 30 brani di tutti i generi, più lo spareggio.';
+    $('theme-count').textContent = simple
+      ? 'Nessun tema scelto: 30 brani di tutti i generi, più lo spareggio.'
+      : 'Nessun tema scelto: brani di tutti i generi in ogni manche.';
     $('new-match-create').disabled = false;
+    return;
+  }
+  if (!simple) {
+    previewFull();
     return;
   }
   const count = countSongs(chosenThemes);
@@ -789,10 +829,9 @@ function renderThemeCount() {
   $('new-match-create').disabled = !enough;
 }
 
-/** Sends a command to serve.py and returns its answer. */
-async function post(url, data) {
-  const body = data && JSON.stringify(data);
-  const response = await fetch(url, { method: 'POST', body }).catch(() => {
+/** Asks serve.py something and returns its answer. */
+async function request(url, options) {
+  const response = await fetch(url, options).catch(() => {
     throw new Error('il server locale non risponde');
   });
   // 501 comes from another server, 404 from a serve.py started before an update.
@@ -802,6 +841,8 @@ async function post(url, data) {
   return result;
 }
 
+const post = (url, data) => request(url, { method: 'POST', body: data && JSON.stringify(data) });
+
 /** The server draws the songs and saves the files; the match is then loaded straight away. */
 async function createMatch() {
   $('new-match-warning').hidden = !game.hasProgress(state);
@@ -809,7 +850,11 @@ async function createMatch() {
   renderThemes();
   if (await ask($('new-match-dialog')) !== 'create') return;
   const query = new URLSearchParams({ mode: chosenMode() });
-  if (chosenMode() === 'simple' && chosenThemes.size > 0) query.set('themes', [...chosenThemes].join(','));
+  if (chosenThemes.size > 0) {
+    query.set('themes', [...chosenThemes].join(','));
+    query.set('teams', state.teams.length);
+    if (chosenMode() === 'full') query.set('seed', preview.seed); // The very match announced in the dialog.
+  }
   const button = $('new-match');
   button.disabled = true;
   button.textContent = 'Creo la partita…';
@@ -838,6 +883,7 @@ async function openMatchFile(file) {
     ))) return;
     update(game.loadMatch(state, match));
     toast(`Partita caricata: ${file.name}`);
+    warnRushShortage();
   } catch (error) {
     console.error('Partita non caricata', error);
     const cause = error instanceof SyntaxError ? 'il file non è un JSON valido' : error.message;
@@ -1012,7 +1058,10 @@ function bindControls() {
     const box = $('timeline').getBoundingClientRect();
     deck.seek(((event.clientX - box.left) / box.width) * deck.duration);
   });
-  $('teams-form').addEventListener('submit', () => update(game.setTeams(state, teamDraft)));
+  $('teams-form').addEventListener('submit', () => {
+    update(game.setTeams(state, teamDraft));
+    warnRushShortage();
+  });
   // At every key, not at the end: leaving the field by a click must not redraw the button under the mouse.
   $('cal-name').maxLength = game.MAX_CUE_LABEL_LENGTH;
   $('cal-name').addEventListener('input', () => editCue({ label: $('cal-name').value }));

@@ -8,8 +8,10 @@ import sys
 from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from common import (
+    BLIND_ROUND,
     HISTORY_PATH,
     MATCH_SCHEMA_VERSION,
     MATCHES_DIR,
@@ -45,7 +47,38 @@ MIN_THEMED_SONGS = 5 + TIEBREAK_COUNT
 
 MODES = ("full", "simple")
 
+
+class Sizes(NamedTuple):
+    """How much a full match plays: songs, but challenges in Hit Parade and sets in the 7x30."""
+
+    warmup: int
+    blind: int
+    hit_parade: int
+    auction: int
+    rush_sets: int
+
+    @property
+    def fast(self) -> int:
+        """Songs that must be recognised from their first seconds."""
+        return self.auction + self.rush_sets * RUSH_SONGS
+
+    @property
+    def songs(self) -> int:
+        return self.warmup + self.blind + 2 * self.hit_parade + self.fast + TIEBREAK_COUNT
+
+
+# Full match on some themes, best first: with fewer songs the rounds get shorter.
+THEMED_ROUNDS = ((10, 6, 5, 6), (8, 5, 4, 5), (5, 4, 3, 4))
+TEAM_COUNTS = range(2, RUSH_SETS + 1)
+DEFAULT_TEAMS = 4
+
+# Tightest constraints first: see PROJECT.md, task 1.3. Hit Parade always comes before these.
+DRAW_ORDER = ("warmup", "blind_verse", "7x30", "auction", "tiebreak")
+# Here songs with a quick intro may be just enough: the rounds that need them go first.
+THEMED_DRAW_ORDER = ("7x30", "auction", "blind_verse", "tiebreak", "warmup")
+
 ATTEMPTS = 100
+THEMED_ATTEMPTS = 30
 
 # With more chart years than this, ranked songs need no protection from the other rounds.
 FEW_CHART_YEARS = 20
@@ -213,34 +246,44 @@ def _attempt(
     pairs: list[tuple[Json, Json]],
     chart_source: str,
     history: list[Json],
-    hit_parade_count: int,
+    sizes: Sizes,
     rng: random.Random,
+    themed: bool,
 ) -> Json:
     draft = _Draft(songs, pairs, history, rng)
 
-    # Tightest constraints first: see PROJECT.md, task 1.3.
-    hit_parade = _draw_hit_parade(draft, pairs, chart_source, hit_parade_count, WARMUP_PER_GENRE)
-    warmup = [t for g in genres for t in draft.draw("warmup", WARMUP_PER_GENRE, genre=g)]
-    blind = draft.draw("blind_verse", BLIND_COUNT)
-    rush = draft.draw("7x30", RUSH_SETS * RUSH_SONGS, fast_only=True)
-    auction = draft.draw("auction", AUCTION_COUNT, fast_only=True)
-    tiebreak = draft.draw("tiebreak", TIEBREAK_COUNT)
+    def warmup() -> list[Json]:
+        # Themes may cover few genres.
+        if themed:
+            return draft.draw("warmup", sizes.warmup)
+        return [t for g in genres for t in draft.draw("warmup", WARMUP_PER_GENRE, genre=g)]
 
-    rng.shuffle(warmup)
+    draws = {
+        "warmup": warmup,
+        "blind_verse": lambda: draft.draw("blind_verse", sizes.blind),
+        "7x30": lambda: draft.draw("7x30", sizes.rush_sets * RUSH_SONGS, fast_only=True),
+        "auction": lambda: draft.draw("auction", sizes.auction, fast_only=True),
+        "tiebreak": lambda: draft.draw("tiebreak", TIEBREAK_COUNT),
+    }
+    reserve = 0 if themed else WARMUP_PER_GENRE
+    hit_parade = _draw_hit_parade(draft, pairs, chart_source, sizes.hit_parade, reserve)
+    drawn = {round_id: draws[round_id]() for round_id in (THEMED_DRAW_ORDER if themed else DRAW_ORDER)}
+
+    rng.shuffle(drawn["warmup"])
     return {
-        "warmup": {"tracks": warmup},
-        "blind_verse": {"tracks": blind},
+        "warmup": {"tracks": drawn["warmup"]},
+        "blind_verse": {"tracks": drawn["blind_verse"]},
         "hit_parade": {"challenges": hit_parade},
-        "auction": {"tracks": auction},
-        "7x30": {"sets": _even_sets(rush, rng)},
-        "tiebreak": {"tracks": tiebreak},
+        "auction": {"tracks": drawn["auction"]},
+        "7x30": {"sets": _even_sets(drawn["7x30"], sizes.rush_sets, rng)},
+        "tiebreak": {"tracks": drawn["tiebreak"]},
     }
 
 
-def _even_sets(tracks: list[Json], rng: random.Random) -> list[list[Json]]:
+def _even_sets(tracks: list[Json], count: int, rng: random.Random) -> list[list[Json]]:
     """Deal the songs like cards, hardest first, so that no team gets a harder set."""
     ranked = sorted(tracks, key=lambda t: -t["difficulty"])
-    sets = [ranked[i::RUSH_SETS] for i in range(RUSH_SETS)]
+    sets = [ranked[i::count] for i in range(count)]
     for songs in sets:
         rng.shuffle(songs)
     rng.shuffle(sets)
@@ -273,8 +316,11 @@ def build_rounds(
     seed: int,
     mode: str = "full",
     themes: list[str] | None = None,
+    teams: int = DEFAULT_TEAMS,
 ) -> tuple[Json, bool]:
-    """Fill all rounds, or raise explaining what is missing. `themes` filter a simple match.
+    """Fill all rounds, or raise explaining what is missing.
+
+    `themes` filter the songs. A full match then gets shorter, with at least one set of the 7x30 per team.
 
     Return (rounds, history_ignored).
     """
@@ -291,31 +337,51 @@ def build_rounds(
         rng = random.Random(f"{seed}-simple")
         return _simple_attempt(songs, genres, entries, rng, bool(themes)), False
     if themes:
-        raise SarabandaError("I temi valgono solo per la partita semplice")
-
+        songs = filter_songs(songs, archive.get("themes", {}), themes)
     pairs = chart_pairs(songs)
     years = len({a["chart"]["year"] for a, _ in pairs})
-    minimum = min(HIT_PARADE_COUNTS)
-    others = (
-        len(genres) * WARMUP_PER_GENRE + BLIND_COUNT + RUSH_SETS * RUSH_SONGS + AUCTION_COUNT + TIEBREAK_COUNT
-    )
+    if themes:
+        options = [
+            Sizes(*rounds, sets) for rounds in THEMED_ROUNDS for sets in range(RUSH_SETS, teams - 1, -1)
+        ]
+        shortage = _shortage(songs, years, options[-1])
+        if shortage:
+            raise SarabandaError(f"Con questi temi e {teams} squadre non basta. {shortage}")
+        options = [sizes for sizes in options if not _shortage(songs, years, sizes)]
+    else:
+        options = [
+            Sizes(len(genres) * WARMUP_PER_GENRE, BLIND_COUNT, count, AUCTION_COUNT, RUSH_SETS)
+            for count in HIT_PARADE_COUNTS
+        ]
+        # Not worth trying: too few years or too few songs. The last one explains what is missing.
+        options = [s for s in options[:-1] if s.hit_parade <= years and s.songs <= len(songs)] + options[-1:]
 
     error: SarabandaError | None = None
     # Second pass without history: a repeated song beats no match at all.
     for history in ([entries, []] if entries else [[]]):
-        for count in HIT_PARADE_COUNTS:
-            if count > minimum and (count > years or others + 2 * count > len(songs)):
-                continue  # Not worth trying: too few years or too few songs.
-            for attempt in range(ATTEMPTS):
-                rng = random.Random(f"{seed}-{len(history)}-{count}-{attempt}")
+        for sizes in options:
+            label = "-".join(map(str, sizes)) if themes else sizes.hit_parade
+            for attempt in range(THEMED_ATTEMPTS if themes else ATTEMPTS):
+                rng = random.Random(f"{seed}-{len(history)}-{label}-{attempt}")
                 try:
                     rounds = _attempt(
-                        songs, genres, pairs, archive["chart_source"], history, count, rng
+                        songs, genres, pairs, archive["chart_source"], history, sizes, rng, bool(themes)
                     )
                     return rounds, bool(entries) and not history
                 except SarabandaError as exc:
                     error = exc
     raise SarabandaError(f"Partita non generabile con questo archivio. {error}")
+
+
+def _shortage(songs: list[Json], chart_years: int, sizes: Sizes) -> str:
+    """What these songs lack for a match of this size, empty when they should be enough."""
+    checks = (
+        ("Brani", len(songs), sizes.songs),
+        ("Riconoscibili dall'inizio, per Asta e 7x30", sum(bool(s.get("fast_intro")) for s in songs), sizes.fast),
+        ("Cantati, per la Strofa cieca", sum(bool(cues_for_round(s, BLIND_ROUND)) for s in songs), sizes.blind),
+        ("Anni con due brani in classifica, per Hit Parade", chart_years, sizes.hit_parade),
+    )
+    return next((f"{what}: {have}, ne servono almeno {need}." for what, have, need in checks if have < need), "")
 
 
 def iter_tracks(rounds: Json) -> list[Json]:
@@ -433,7 +499,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help="data nel nome del file, AAAAMMGG o AAAAMMGG_2 (default: oggi)")
     parser.add_argument("--mode", choices=MODES, default="full",
                         help="full: tutte le manche (default); simple: solo Indovina la Canzone")
-    parser.add_argument("--themes", default="", help="solo con simple: temi di songs.json separati da virgola, es. anni_80,rock")
+    parser.add_argument("--themes", default="", help="temi di songs.json separati da virgola, es. anni_80,rock")
+    parser.add_argument("--teams", type=int, choices=TEAM_COUNTS, default=DEFAULT_TEAMS,
+                        help=f"con full e temi: squadre che giocano il 7x30 (default: {DEFAULT_TEAMS})")
     parser.add_argument("--seed", type=int, help="seme per rigenerare la stessa partita")
     parser.add_argument("--force", action="store_true", help="sovrascrive la partita di quella data")
     parser.add_argument("--dry-run", action="store_true", help="non scrive alcun file")
@@ -464,7 +532,7 @@ def run(
 
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(10**6)
     themes = [theme_id for theme_id in args.themes.split(",") if theme_id]
-    rounds, history_ignored = build_rounds(archive, entries, seed, args.mode, themes)
+    rounds, history_ignored = build_rounds(archive, entries, seed, args.mode, themes, args.teams)
     if history_ignored:
         print("ATTENZIONE: brani insufficienti, storico ignorato per questa partita.", file=sys.stderr)
     match = {
@@ -501,14 +569,30 @@ def create_next_match(
     history_path: Path = HISTORY_PATH,
     matches_dir: Path = MATCHES_DIR,
     themes: str = "",
+    teams: int = DEFAULT_TEAMS,
+    seed: int | None = None,
 ) -> Json:
     """New match for today under a free name: an existing match is never replaced."""
-    args = parse_args(["--mode", mode, f"--themes={themes}"])
+    args = parse_args(["--mode", mode, f"--themes={themes}", f"--teams={teams}"])
+    args.seed = seed
     today, number = args.date, 1
     while (matches_dir / f"match_{args.date}.json").exists():
         number += 1
         args.date = f"{today}_{number}"
     return run(args, songs_path, history_path, matches_dir)
+
+
+def preview_match(
+    themes: str, teams: int, songs_path: Path = SONGS_PATH, history_path: Path = HISTORY_PATH
+) -> Json:
+    """What a full match on these themes would play. The same seed then creates that very match."""
+    match = run(parse_args(["--dry-run", f"--themes={themes}", f"--teams={teams}"]), songs_path, history_path)
+    rounds = match["rounds"]
+    return {
+        "seed": match["seed"],
+        "songs": len(iter_tracks(rounds)),
+        "rounds": {round_id: len(next(iter(content.values()))) for round_id, content in rounds.items()},
+    }
 
 
 def print_summary(match: Json, dry_run: bool) -> None:

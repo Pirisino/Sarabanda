@@ -366,7 +366,45 @@ class ThemesTest(unittest.TestCase):
         self.archive["songs"] = [s for s in self.archive["songs"] if s["genre"] != "g1" or s["id"] in ("g1_0", "g1_1")]
         with self.assertRaisesRegex(SarabandaError, "i brani sono 2, ne servono almeno 8"):
             build(self.archive, [], 1, "simple", ["g1"])
-        with self.assertRaisesRegex(SarabandaError, "solo per la partita semplice"):
+        with self.assertRaisesRegex(SarabandaError, "e 4 squadre non basta. Brani: 2, ne servono almeno 50"):
+            build(self.archive, [], 1, "full", ["g1"])
+
+    def test_full_match_with_themes_fits_the_songs(self) -> None:
+        def sizes(rounds: dict) -> list[int]:
+            return [len(next(iter(content.values()))) for content in rounds.values()]
+
+        # Both songs of a chart must be of the theme.
+        for song in self.archive["songs"]:
+            if song["chart"]:
+                song["year"] = 1970
+        songs = {s["id"]: s for s in self.chosen("old")}
+        self.assertEqual(len(songs), 66)
+        for teams, expected in ((2, [10, 6, 5, 6, 4, 3]), (4, [10, 6, 5, 6, 4, 3]), (5, [8, 5, 4, 5, 5, 3])):
+            for seed in range(10):
+                rounds = build(self.archive, [], seed, "full", ["old"], teams)
+                ids = [t["song_id"] for t in gm.iter_tracks(rounds)]
+                self.assertEqual(sizes(rounds), expected)
+                self.assertEqual(len(ids), len(set(ids)))
+                self.assertLessEqual(set(ids), set(songs))
+                self.assertEqual({len(s) for s in rounds["7x30"]["sets"]}, {7})
+        # Six sets and the shortest auction need 46 fast songs; Hit Parade may take 6 more.
+        for song in list(songs.values())[:14]:
+            song["fast_intro"] = False
+        for seed in range(10):
+            self.assertEqual(sizes(build(self.archive, [], seed, "full", ["old"], 6)), [5, 4, 3, 4, 6, 3])
+        for song in list(songs.values())[:21]:
+            song["fast_intro"] = False
+        with self.assertRaisesRegex(SarabandaError, "Riconoscibili dall'inizio, per Asta e 7x30: 45"):
+            build(self.archive, [], 1, "full", ["old"], 6)
+
+    def test_themes_without_charts_or_lyrics(self) -> None:
+        for song in self.archive["songs"]:
+            song["chart"] = None
+        with self.assertRaisesRegex(SarabandaError, "per Hit Parade: 0, ne servono almeno 3"):
+            build(self.archive, [], 1, "full", ["old"])
+        for song in self.archive["songs"]:
+            song["tags"] = ["strumentale"]
+        with self.assertRaisesRegex(SarabandaError, "per la Strofa cieca: 0, ne servono almeno 4"):
             build(self.archive, [], 1, "full", ["old"])
 
     def test_broken_themes_are_reported(self) -> None:
@@ -481,6 +519,20 @@ class FilesTest(unittest.TestCase):
         following = self.generate("--mode", "simple", "--date", "20270101")
         heard = {t["song_id"] for t in everything}
         self.assertFalse(heard & {t["song_id"] for t in following["rounds"]["guess"]["tracks"]})
+
+    def test_the_previewed_match_is_the_one_created(self) -> None:
+        self.archive["themes"] = {"all": {"label": "Tutti", "group": "Epoche", "years": [1900, 2100]}}
+        save_json(self.dir / "songs.json", self.archive)
+        paths = (self.dir / "songs.json", self.dir / "history.json")
+        preview = gm.preview_match("all", 5, *paths)
+        self.assertFalse((self.dir / "matches").exists())
+        self.assertFalse((self.dir / "history.json").exists())
+        match = gm.create_next_match("full", *paths, self.dir / "matches", "all", 5, preview["seed"])
+        self.assertEqual(match["seed"], preview["seed"])
+        self.assertEqual(match["themes"], ["Tutti"])
+        self.assertEqual(preview["songs"], len(gm.iter_tracks(match["rounds"])))
+        self.assertEqual(preview["rounds"]["7x30"], len(match["rounds"]["7x30"]["sets"]))
+        self.assertIn("### Squadra 6", (self.dir / "matches" / f"{match['id']}_backup.md").read_text(encoding="utf-8"))
 
     def test_simple_match_names_its_round_in_errors(self) -> None:
         archive = make_archive(per_genre=2)
