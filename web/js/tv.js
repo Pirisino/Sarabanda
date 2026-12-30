@@ -89,7 +89,7 @@ function challenge(reveal) {
     const song = reveal?.[side];
     const result = reveal?.winner ? (reveal.winner === side ? ' winner' : ' loser') : '';
     return el('div', { className: `tv-hp-card${result}`, dataset: { side } },
-      el('div', { className: 'tv-hp-letter' }, `Brano ${side.toUpperCase()}`),
+      el('div', { className: 'tv-hp-letter' }, `Lato ${side.toUpperCase()}`),
       ...(song
         ? [el('h2', {}, song.title), el('p', {}, song.artist),
           song.peak && el('div', { className: 'tv-hp-peak' }, `N. ${song.peak} in classifica`)]

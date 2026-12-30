@@ -399,7 +399,7 @@ def render_backup(match: Json) -> str:
         out.append(f"{i}. Ferma dopo: *{verse['stop_after']}* Da cantare: **{verse['next_lyric']}**")
 
     out.extend(["", f"## {ROUND_TITLES['hit_parade']}", ""])
-    out.append("| # | Brano A | Brano B | Vincitore | Anno | Classifica |")
+    out.append("| # | Lato A | Lato B | Vincitore | Anno | Classifica |")
     out.append("| :-: | :--- | :--- | :-: | :-: | :--- |")
     for i, c in enumerate(rounds["hit_parade"]["challenges"], 1):
         a, b = (f"{c[k]['title']} ({c[k]['artist']}), n. {c[k]['peak']}" for k in ("song_a", "song_b"))

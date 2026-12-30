@@ -262,7 +262,7 @@ function renderFooter() {
   const keys = inRush()
     ? [['Spazio', 'Via/Pausa'], ['Invio', 'Giusta'], ['→', 'Passo']]
     : [['Spazio', 'Play/Pausa'], ['T', 'Timer'], ['→', 'Succ'], ['R', state.intro ? 'Inizia' : 'Rivela']];
-  if (state.round === 'hit_parade') keys.push(['A', null], ['B', 'Brano']);
+  if (state.round === 'hit_parade') keys.push(['A', null], ['B', 'Lato']);
   $('keys').replaceChildren(...keys.map(([key, text]) => el('span', {}, el('kbd', {}, key), text && ` ${text}`)));
 }
 
@@ -320,7 +320,7 @@ function renderSong(track) {
 
 function renderChallenge({ winner, year, chart }) {
   $('track-title').textContent = winner
-    ? `Vince ${winner.toUpperCase()}, anno ${year}`
+    ? `Vince il Lato ${winner.toUpperCase()}, anno ${year}`
     : `Anno ${year}, vincitore da verificare`;
   $('track-meta').replaceChildren(el('span', {}, winner
     ? `Fonte: ${chart}`
@@ -340,7 +340,7 @@ function renderSides() {
       ariaPressed: String(active),
       onclick: () => update(game.setSide(state, side)),
     },
-    el('span', { className: 'dj-side-letter' }, side.toUpperCase()),
+    el('span', { className: 'dj-side-letter' }, el('small', {}, 'Lato'), side.toUpperCase()),
     el('span', { className: 'dj-side-song' }, el('strong', {}, title), el('span', {}, artist)),
     el('span', { className: 'mono' }, peak ? `n. ${peak}` : 'n. ?'));
   }));

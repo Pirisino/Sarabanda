@@ -622,6 +622,13 @@ input[type="text"] {
   color: var(--accent-cyan);
 }
 
+.dj-side-letter small {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .dj-side-song {
   flex: 1;
   min-width: 0;
