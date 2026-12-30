@@ -4,6 +4,7 @@ data/audio/**
 data/assets/*
 !data/audio/**/.gitkeep
 !data/assets/LEGGIMI.md
+*.zip
 
 # Config
 .claude/
