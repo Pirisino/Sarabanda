@@ -61,6 +61,15 @@
   --transition: 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Each round has its colour, in the lobby and in the manual. */
+[data-round="warmup"],
+[data-round="guess"] { --r-color: #F97316; }
+[data-round="blind_verse"] { --r-color: #EC4899; }
+[data-round="hit_parade"] { --r-color: #F59E0B; }
+[data-round="auction"] { --r-color: #8B5CF6; }
+[data-round="7x30"] { --r-color: #06B6D4; }
+[data-round="tiebreak"] { --r-color: #FFED66; }
+
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
