@@ -1,5 +1,6 @@
 # Copyrighted audio, private use only
 data/audio/
+data/assets/
 
 # Config
 .claude/

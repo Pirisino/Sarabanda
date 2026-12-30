@@ -4,7 +4,9 @@
  */
 
 export const STATE_VERSION = 1;
-export const MATCH_SCHEMA = '1.1';
+export const MATCH_SCHEMA = '1.2';
+/** Version of data/cues_patch.json, which follows the archive and not the matches. */
+const PATCH_SCHEMA = '1.1';
 export const MIN_TEAMS = 2;
 export const MAX_TEAMS = 6;
 export const MAX_NAME_LENGTH = 18;
@@ -14,18 +16,96 @@ const SCORE_LOG_LIMIT = 50;
 /** Each colour is a `--team-<name>` variable in common.css. */
 export const TEAM_COLORS = ['coral', 'mint', 'yellow', 'purple', 'blue', 'lime'];
 
-/** `seconds` is the timer a round starts with; `points` reminds the DJ of the scoring. */
+/** Seconds of music a team can bid in the auction. */
+export const BIDS = [10, 7, 5, 4, 3, 2, 1];
+
+/** Length of the countdown that goes from the lobby to the first round. */
+export const COUNTDOWN_SECONDS = 3;
+
+/**
+ * `seconds` is the timer a round starts with; `points` reminds the DJ of the scoring;
+ * `rules` and `prizes` fill the page that opens the round on the TV, `summary` its line in the lobby.
+ */
+const GUESS_THE_SONG = {
+  item: 'Brano',
+  points: '+1 titolo, +1 artista',
+  rules: [
+    'Parte la musica: orecchie aperte',
+    'La riconoscete? Suonate il pupazzo e rispondete subito',
+    'Se sbagliate, la musica riparte per gli altri',
+  ],
+  prizes: ['+1 titolo', '+1 artista'],
+  summary: 'Indovinate titolo e artista, prenotandovi col pupazzo',
+};
 export const ROUNDS = [
-  { id: 'warmup', title: '1. Riscaldamento', item: 'Brano', points: '+1 titolo, +1 artista' },
-  { id: 'blind_verse', title: '2. Strofa cieca', item: 'Brano', points: '+2 a chi canta la strofa' },
+  { id: 'warmup', title: '1. Indovina la Canzone', ...GUESS_THE_SONG },
+  {
+    id: 'blind_verse', title: '2. Strofa cieca', item: 'Brano', points: '+2 a chi canta la strofa',
+    rules: [
+      'La canzone parte, poi si ferma all’improvviso',
+      'Sapete come continua? Suonate il pupazzo',
+      'Cantate la frase dopo: contano le parole, non la voce',
+    ],
+    prizes: ['+2 a chi la canta giusta'],
+    summary: 'La musica si ferma di colpo: cantate la frase che segue',
+  },
   {
     id: 'hit_parade', title: '3. Hit Parade', item: 'Sfida', seconds: 30,
     points: '+1 vincitore, +1 anno più vicino o +2 esatto, +1 en plein',
+    rules: [
+      'Ascoltate due canzoni della stessa classifica annuale',
+      'Scrivete la più alta in classifica e l’anno, senza farvi vedere',
+      'Avete 30 secondi, poi su i fogli!',
+    ],
+    prizes: ['+1 canzone giusta', '+1 anno più vicino, +2 se esatto', '+1 se indovinate tutto'],
+    summary: 'Due canzoni, stessa classifica: quale era più in alto? E in che anno?',
   },
-  { id: 'cross_genre', title: '4. Generi incrociati', item: 'Brano', points: '+2, +3 se no-look' },
-  { id: '7x30', title: '5. Il 7x30', item: 'Brano', seconds: 60, points: '+1 a brano, +2 a chi è ultimo' },
-  { id: 'tiebreak', title: 'Spareggio', item: 'Brano', points: 'Chi arriva a 2 vince' },
+  {
+    id: 'auction', title: '4. Asta musicale', item: 'Brano', points: '+3 a chi vince l’asta, +1 a chi ruba',
+    rules: [
+      'Avete solo due indizi: il genere e l’anno',
+      'Quanti secondi vi bastano? Vince l’asta chi ne chiede meno',
+      'Se chi ha vinto sbaglia, la musica riparte e gli altri possono rubare',
+    ],
+    prizes: ['+3 a chi vince l’asta e indovina', '+1 a chi ruba'],
+    summary: 'Solo genere e anno come indizi: gioca chi chiede meno secondi di musica',
+  },
+  {
+    id: '7x30', title: '5. Il 7x30', item: 'Brano', seconds: 30, points: '+1 a brano, automatico',
+    rules: [
+      'Gioca una squadra alla volta, si parte dall’ultima',
+      '7 canzoni in 30 secondi: dite subito il titolo',
+      'Non la sapete? Dite «passo» e arriva la prossima',
+    ],
+    prizes: ['+1 per ogni canzone'],
+    summary: 'Una squadra alla volta: 7 canzoni in 30 secondi',
+  },
+  { id: 'guess', title: 'Indovina la Canzone', ...GUESS_THE_SONG, icon: 'warmup' },
+  {
+    id: 'tiebreak', title: 'Spareggio', item: 'Brano', points: 'Chi arriva a 2 vince',
+    rules: [
+      'Giocano solo le squadre in parità',
+      'Parte la musica: il primo pupazzo che suona risponde',
+      'Bastano il titolo o l’artista',
+    ],
+    prizes: ['Chi arriva a 2 vince la serata'],
+    summary: 'Solo per le squadre in parità: titolo o artista, il più in fretta possibile',
+  },
 ];
+
+/** Rounds of each kind of match. Files without a mode are older, full matches. */
+const MODE_ROUNDS = {
+  full: ['warmup', 'blind_verse', 'hit_parade', 'auction', '7x30', 'tiebreak'],
+  simple: ['guess', 'tiebreak'],
+};
+const roundIds = (match) => MODE_ROUNDS[match?.mode ?? 'full'];
+
+/** What the DJ can choose; without a match, the rounds of a full one. */
+export const matchRounds = (match) => ROUNDS.filter((round) => roundIds(match).includes(round.id));
+
+/** Rounds to announce: the tiebreak is played only if needed. */
+const plannedRounds = (match) => roundIds(match).filter((id) => id !== 'tiebreak');
+export const FULL_ROUNDS = plannedRounds(null);
 
 export const roundMeta = (roundId) => ROUNDS.find((round) => round.id === roundId) ?? null;
 
@@ -40,6 +120,8 @@ export function defaultTeams(count = 4) {
   }));
 }
 
+const NO_BID = { teamId: null, seconds: null };
+
 function idleTimer(total) {
   return { total, remaining: total, endsAt: null, running: false };
 }
@@ -47,16 +129,24 @@ function idleTimer(total) {
 function freshProgress() {
   return {
     round: null,
+    /** The rules are on the TV until the round really starts. */
+    intro: false,
     positions: {},
     revealStep: 0,
     side: 'a',
     cueId: null,
-    selectedGenre: null,
-    usedTracks: {},
+    /** auction: {teamId, seconds}, each null until chosen. */
+    bid: NO_BID,
+    /** 7x30: one entry per team that played, in order; the entry number is also the set of songs. */
+    runs: [],
     final: false,
     timer: idleTimer(30),
     audioPlaying: false,
     banner: '',
+    /** Lobby: ids of the teams that said they are ready. */
+    ready: [],
+    /** Lobby: when the countdown ends, in epoch milliseconds; null while it is not running. */
+    countdown: null,
     scoreLog: [],
   };
 }
@@ -79,14 +169,20 @@ function trackErrors(track, where) {
   return errors;
 }
 
+const isOutdated = (match) => Number(match?.schema_version) < Number(MATCH_SCHEMA);
+
 /** Returns a list of problems, empty when the match can be played. */
 export function matchErrors(match) {
   if (!match || typeof match !== 'object' || !match.rounds || typeof match.rounds !== 'object') {
     return ['Il file non è una partita di Sarabanda'];
   }
   if (match.schema_version !== MATCH_SCHEMA) {
-    return [`Versione ${match.schema_version ?? 'assente'} non supportata, serve la ${MATCH_SCHEMA}`];
+    return [isOutdated(match)
+      ? 'È stata creata con una versione precedente del gioco: creane una nuova'
+      : `Versione ${match.schema_version ?? 'assente'} non supportata, serve la ${MATCH_SCHEMA}`];
   }
+  const ids = roundIds(match);
+  if (!ids) return [`Modalità "${match.mode}" non supportata`];
   const errors = [];
   if (!match.genres || typeof match.genres !== 'object') errors.push('Manca il dizionario dei generi');
 
@@ -94,28 +190,37 @@ export function matchErrors(match) {
     if (!Array.isArray(list) || list.length === 0) errors.push(`${where}: nessun brano`);
     else list.forEach((item, i) => errors.push(...check(item, `${where}, n. ${i + 1}`)));
   };
-  for (const id of ['warmup', 'blind_verse', '7x30', 'tiebreak']) {
+  for (const id of ids.filter((item) => item !== 'hit_parade' && item !== '7x30')) {
     checkList(match.rounds[id]?.tracks, roundMeta(id).title, trackErrors);
   }
+  if (!ids.includes('hit_parade')) return errors;
+
   checkList(match.rounds.hit_parade?.challenges, roundMeta('hit_parade').title, (challenge, where) => [
     ...trackErrors(challenge?.song_a, `${where} A`),
     ...trackErrors(challenge?.song_b, `${where} B`),
     ...(Number.isInteger(challenge?.year) ? [] : [`${where}: manca l'anno`]),
   ]);
-  const pools = Object.entries(match.rounds.cross_genre?.pools ?? {});
-  if (pools.length === 0) errors.push(`${roundMeta('cross_genre').title}: nessun genere`);
-  for (const [genre, pool] of pools) {
-    checkList(pool, `${roundMeta('cross_genre').title}, ${genre}`, trackErrors);
-  }
+  const { title } = roundMeta('7x30');
+  const sets = match.rounds['7x30']?.sets;
+  if (!Array.isArray(sets) || sets.length === 0) errors.push(`${title}: nessun brano`);
+  else sets.forEach((set, i) => checkList(set, `${title}, squadra ${i + 1}`, trackErrors));
   return errors;
 }
 
 /** Rebuilds a saved state after a reload; null when it cannot be used. */
 export function restoreState(saved) {
   if (!saved || saved.version !== STATE_VERSION || !Array.isArray(saved.teams)) return null;
+  const merged = { ...createState(), ...saved };
+  // A match of an older version cannot be played, but names, colours and calibrations are still good.
+  if (saved.match && isOutdated(saved.match)) return resetGame({ ...merged, match: null });
   if (saved.match && matchErrors(saved.match).length > 0) return null;
-  // The page just loaded, so no audio can be playing yet.
-  return { ...createState(), ...saved, audioPlaying: false };
+  // The page just loaded, so no audio can be playing yet. A countdown must not open a round by surprise.
+  const state = { ...merged, audioPlaying: false, countdown: null };
+  if (!activeRun(state) || !state.timer.running) return state;
+  // The team was not listening while the console was away: give back the time since the last save.
+  const { timer } = state;
+  const remaining = Math.min(timer.total, timerRemaining(timer, saved.savedAt ?? timer.endsAt));
+  return { ...state, timer: { ...timer, remaining, endsAt: null, running: false } };
 }
 
 /** Starts a new match: teams stay, scores and progress restart, calibrations already in it are dropped. */
@@ -155,7 +260,15 @@ export function setTeams(state, teams) {
     score: scores.get(id) ?? 0,
   }));
   const ids = new Set(next.map((team) => team.id));
-  return { ...state, teams: next, scoreLog: state.scoreLog.filter((entry) => ids.has(entry.teamId)) };
+  const run = currentRun(state);
+  return {
+    // A 7x30 run cannot go on without its team.
+    ...(run && !ids.has(run.teamId) && closeRun(state) !== state.runs ? dropRun(state) : state),
+    teams: next,
+    scoreLog: state.scoreLog.filter((entry) => ids.has(entry.teamId)),
+    ready: state.ready.filter((id) => ids.has(id)),
+    bid: ids.has(state.bid.teamId) ? state.bid : { ...state.bid, teamId: null },
+  };
 }
 
 function shiftScore(teams, teamId, delta) {
@@ -180,6 +293,12 @@ export function undoScore(state) {
   if (!last) return state;
   return {
     ...state,
+    // In the 7x30 the point came with an answer: both must go, or the TV would show a wrong total.
+    runs: last.answer
+      ? state.runs.map((run, i) => (i === last.answer.run
+        ? { ...run, results: run.results.map((ok, n) => (n === last.answer.song ? false : ok)) }
+        : run))
+      : state.runs,
     teams: shiftScore(state.teams, last.teamId, -last.delta),
     scoreLog: state.scoreLog.slice(0, -1),
   };
@@ -200,40 +319,71 @@ export function ranking(teams) {
 
 /** Shows or hides the final ranking on the TV. */
 export function setFinal(state, final) {
-  return !state.match || state.final === final ? state : { ...state, final };
+  return !state.match || state.final === final ? state : { ...state, final, countdown: null };
+}
+
+/* ---------- Lobby: the page of the TV before the first round ---------- */
+
+/** Works on the full state and on the public one; null means that nothing was ever sent. */
+export const inLobby = (state) => !state?.round && !state?.final;
+
+/** A team says it is ready, or takes it back. */
+export function toggleReady(state, teamId) {
+  if (!inLobby(state) || !state.teams.some((team) => team.id === teamId)) return state;
+  const ready = state.ready.includes(teamId)
+    ? state.ready.filter((id) => id !== teamId)
+    : [...state.ready, teamId];
+  return { ...state, ready };
+}
+
+export const canCountDown = (state) => state.match !== null && inLobby(state);
+
+/** Starts the countdown to the first round, or stops it. */
+export function toggleCountdown(state, now) {
+  if (!canCountDown(state)) return state;
+  return { ...state, countdown: state.countdown === null ? now + COUNTDOWN_SECONDS * 1000 : null };
+}
+
+/** Seconds left, negative once over; null while no countdown is running. */
+export function countdownLeft(state, now) {
+  return Number.isFinite(state?.countdown) ? (state.countdown - now) / 1000 : null;
+}
+
+/** Opens the first round when the countdown is over. Returns the same state when there is nothing to do. */
+export function expireCountdown(state, now) {
+  const left = countdownLeft(state, now);
+  return left === null || left > 0 ? state : setRound(state, plannedRounds(state.match)[0]);
 }
 
 /* ---------- Rounds, tracks and reveal ---------- */
 
-const poolsOf = (state) => state.match?.rounds.cross_genre.pools ?? {};
+const setsOf = (state) => state.match?.rounds['7x30']?.sets ?? [];
 
-/** Tracks or challenges of the active round; null in cross_genre, which draws from pools. */
+/** 7x30: the last run, finished or not; null before the first one and in the other rounds. */
+export const currentRun = (state) => (state.round === '7x30' ? state.runs.at(-1) ?? null : null);
+
+/** 7x30: the run being played, also while it is paused. */
+export function activeRun(state) {
+  const run = currentRun(state);
+  return run && !run.done ? run : null;
+}
+
+/** Tracks or challenges of the active round. */
 function roundItems(state) {
-  if (!state.match || !state.round || state.round === 'cross_genre') return null;
+  if (!state.match || !state.round) return [];
+  if (state.round === '7x30') return state.runs.length > 0 ? setsOf(state)[state.runs.length - 1] : [];
   const round = state.match.rounds[state.round];
   return state.round === 'hit_parade' ? round.challenges : round.tracks;
 }
 
 export function trackIndex(state) {
-  if (state.round === 'cross_genre') {
-    return Object.values(state.usedTracks).reduce((sum, used) => sum + used, 0) - 1;
-  }
-  return state.positions[state.round] ?? 0;
+  return state.round === '7x30' ? currentRun(state)?.index ?? 0 : state.positions[state.round] ?? 0;
 }
 
-export function trackTotal(state) {
-  return roundItems(state)?.length ?? Object.values(poolsOf(state)).flat().length;
-}
+export const trackTotal = (state) => roundItems(state).length;
 
 /** The active track, or the active challenge in hit_parade; null when there is none. */
-export function currentItem(state) {
-  if (!state.match || !state.round) return null;
-  if (state.round === 'cross_genre') {
-    if (!state.selectedGenre) return null;
-    return poolsOf(state)[state.selectedGenre][state.usedTracks[state.selectedGenre] - 1];
-  }
-  return roundItems(state)[trackIndex(state)];
-}
+export const currentItem = (state) => roundItems(state)[trackIndex(state)] ?? null;
 
 /** The song in the player: in hit_parade it is the chosen side of the challenge. */
 export function currentTrack(state) {
@@ -243,7 +393,14 @@ export function currentTrack(state) {
 
 /** Songs likely to be played next, to preload their audio. */
 export function upcomingTracks(state) {
-  const next = roundItems(state)?.[trackIndex(state) + 1];
+  if (state.round === '7x30') {
+    const run = activeRun(state);
+    // Songs change every few seconds, so two of them must be ready.
+    return run
+      ? roundItems(state).slice(run.index + 1, run.index + 3)
+      : (setsOf(state)[state.runs.length] ?? []).slice(0, 2);
+  }
+  const next = roundItems(state)[trackIndex(state) + 1];
   if (state.round !== 'hit_parade') return next ? [next] : [];
   const other = currentItem(state)[state.side === 'a' ? 'song_b' : 'song_a'];
   return next ? [other, next.song_a] : [other];
@@ -254,36 +411,53 @@ function enterItem(state) {
   const expired = !state.timer.running && state.timer.remaining === 0;
   return {
     ...state,
+    intro: false,
     revealStep: 0,
     side: 'a',
     cueId: null,
+    bid: NO_BID,
     final: false,
+    countdown: null,
     audioPlaying: false,
     timer: expired ? idleTimer(state.timer.total) : state.timer,
   };
 }
 
-/** Each round remembers its own position, so a wrong click on another round costs nothing. */
+/**
+ * Opens a round with its rules on the TV; the active one shows them again.
+ * Each round remembers its own position, so a wrong click on another round costs nothing.
+ */
 export function setRound(state, roundId) {
   const meta = roundMeta(roundId);
-  if (!state.match || !meta) return state;
-  if (roundId === state.round) return setFinal(state, false);
+  if (!state.match || !matchRounds(state.match).includes(meta)) return state;
   const { timer } = state;
-  // Time left over from a hit_parade challenge means nothing in another round.
-  const stale = !timer.running
-    && (timer.remaining === timer.total || timer.remaining === 0 || state.round === 'hit_parade');
-  // The drawn genre stays: a wrong click on another round must not burn its track.
-  return enterItem({
+  if (roundId === state.round) {
+    // Not over a song, a clock or a run already going: the click was a mistake.
+    const run = currentRun(state);
+    const busy = state.audioPlaying || timer.running || (run?.started && !run.done) || run?.lastCall;
+    return { ...state, final: false, intro: state.intro || !busy };
+  }
+  // The clock of a hit_parade challenge or of a 7x30 run means nothing elsewhere: it would cut the next song.
+  const timed = [state.round, roundId].includes('7x30') || state.round === 'hit_parade';
+  const stale = timed || (!timer.running && (timer.remaining === timer.total || timer.remaining === 0));
+  const next = enterItem({
     ...state,
+    runs: closeRun(state),
     round: roundId,
-    timer: meta.seconds && stale ? idleTimer(meta.seconds) : timer,
+    timer: stale ? idleTimer(meta.seconds ?? timer.total) : timer,
   });
+  return { ...next, intro: true };
+}
+
+/** The rules leave the TV; anything that starts the round does it too. */
+export function startRound(state) {
+  return state.intro ? { ...state, intro: false } : state;
 }
 
 export function canMove(state, step) {
-  const items = roundItems(state);
   const target = trackIndex(state) + step;
-  return items !== null && target >= 0 && target < items.length;
+  // In the 7x30 only an answer brings the next song.
+  return state.round !== '7x30' && target >= 0 && target < trackTotal(state);
 }
 
 export function moveTrack(state, step) {
@@ -294,55 +468,122 @@ export function moveTrack(state, step) {
   return enterItem({ ...state, positions, timer });
 }
 
-/** cross_genre: draws the next track of a genre; an empty pool is left alone. */
-export function drawGenre(state, genre) {
-  const used = state.usedTracks[genre] ?? 0;
-  if (state.round !== 'cross_genre' || used >= (poolsOf(state)[genre]?.length ?? 0)) return state;
-  return enterItem({
-    ...state,
-    selectedGenre: genre,
-    usedTracks: { ...state.usedTracks, [genre]: used + 1 },
-  });
-}
-
-/** cross_genre: back to the grid. */
-export function clearGenre(state) {
-  return enterItem({ ...state, selectedGenre: null });
-}
-
-export const canUndoDraw = (state) => state.round === 'cross_genre'
-  && state.selectedGenre !== null && state.revealStep === 0;
-
-/** cross_genre: a genre chosen by mistake gives its track back. */
-export function undoDraw(state) {
-  if (!canUndoDraw(state)) return state;
-  const genre = state.selectedGenre;
-  const usedTracks = { ...state.usedTracks, [genre]: state.usedTracks[genre] - 1 };
-  return enterItem({ ...state, selectedGenre: null, usedTracks });
-}
-
 /** hit_parade: puts song A or B in the player. */
 export function setSide(state, side) {
   if (state.round !== 'hit_parade' || state.side === side) return state;
   return { ...state, side, cueId: null, audioPlaying: false };
 }
 
-export const maxRevealStep = (roundId) => (roundId === 'hit_parade' ? 2 : 1);
+/** Steps of the reveal. In the 7x30 every song shows up by itself as soon as it is played. */
+export const maxRevealStep = (roundId) => ({ hit_parade: 3, '7x30': 0 }[roundId] ?? 1);
 
 export function canReveal(state) {
-  return currentItem(state) !== null && state.revealStep < maxRevealStep(state.round);
+  return currentItem(state) !== null && !state.intro && state.revealStep < maxRevealStep(state.round);
 }
 
 export function revealNext(state) {
-  return canReveal(state) ? { ...state, revealStep: state.revealStep + 1, final: false } : state;
+  if (!canReveal(state)) return state;
+  const revealStep = state.revealStep + 1;
+  // The ranking ends the time to write: the clock must not ring over the reveal.
+  const timer = state.round === 'hit_parade' && revealStep === 2 ? idleTimer(state.timer.total) : state.timer;
+  return { ...state, revealStep, timer, final: false };
 }
 
 export function setAudioPlaying(state, playing) {
-  return state.audioPlaying === playing ? state : { ...state, audioPlaying: playing };
+  if (state.audioPlaying === playing) return state;
+  const next = { ...(playing ? startRound(state) : state), audioPlaying: playing };
+  // The clues must be in view while a team listens. Elsewhere music may go with the final ranking.
+  return playing && state.round === 'auction' && state.revealStep === 0 ? { ...next, final: false } : next;
 }
 
 export function setBanner(state, text) {
   return { ...state, banner: text.trim().slice(0, MAX_BANNER_LENGTH) };
+}
+
+/* ---------- Auction ---------- */
+
+/** Changes the team or the seconds of the bid; once revealed, the song is over. */
+export function setBid(state, change) {
+  if (state.round !== 'auction' || state.revealStep > 0) return state;
+  return { ...startRound(state), final: false, bid: { ...state.bid, ...change } };
+}
+
+export const isBidReady = ({ bid }) => bid.teamId !== null && bid.seconds !== null;
+
+/** Where the music stops by itself: in the auction after the seconds of the bid, elsewhere at the cut of the cue. */
+export function stopAt(state) {
+  const cue = currentCue(state);
+  // In the blind verse the DJ stops the song by hand, so the saved cut is only a hint.
+  if (!cue || state.round === 'blind_verse') return null;
+  if (state.round !== 'auction') return cue.pause_at ?? null;
+  // After the reveal the song plays on, for the pleasure of it.
+  return state.bid.seconds === null || state.revealStep > 0 ? null : (cue.start_at ?? 0) + state.bid.seconds;
+}
+
+/* ---------- 7x30: one run per team ---------- */
+
+/** Runs with the last one over for good, last call included; forgotten when it had not started. */
+function closeRun({ runs }) {
+  const last = runs.at(-1);
+  if (!last || (last.done && !last.lastCall)) return runs;
+  return last.started ? [...runs.slice(0, -1), { ...last, done: true, lastCall: false }] : runs.slice(0, -1);
+}
+
+const dropRun = (state) => ({
+  ...state, runs: closeRun(state), cueId: null, audioPlaying: false, timer: idleTimer(roundMeta('7x30').seconds),
+});
+
+/** How many songs the run at this position has. */
+export const runLength = (state, position) => setsOf(state)[position]?.length ?? 0;
+
+export const hasPlayed = (state, teamId) => state.runs.some((run) => run.teamId === teamId);
+
+export const canStartRun = (state, teamId) => state.round === '7x30' && !activeRun(state)
+  && state.runs.length < setsOf(state).length && !hasPlayed(state, teamId);
+
+/** Gives the next set of songs to a team; the clock starts with the first song. */
+export function startRun(state, teamId) {
+  if (!canStartRun(state, teamId)) return state;
+  const run = { teamId, index: 0, results: [], started: false, done: false, lastCall: false };
+  return enterItem({ ...state, runs: [...closeRun(state), run], timer: idleTimer(roundMeta('7x30').seconds) });
+}
+
+export const canCancelRun = (state) => activeRun(state)?.started === false;
+
+/** A team chosen by mistake gives its songs back, as long as nobody has heard them. */
+export function cancelRun(state) {
+  if (!canCancelRun(state)) return state;
+  const runs = state.runs.slice(0, -1);
+  return { ...enterItem({ ...state, runs }), intro: runs.length === 0 };
+}
+
+const replaceRun = (state, change) => ({
+  ...state,
+  runs: [...state.runs.slice(0, -1), { ...state.runs.at(-1), ...change }],
+});
+
+/** After the last second one more answer, right or not, closes the run. */
+export function canAnswer(state) {
+  const run = currentRun(state);
+  return Boolean(run?.started && (!run.done || run.lastCall));
+}
+
+/** Records the answer with its point, then brings the next song or ends the run. */
+export function answerRun(state, correct, now) {
+  if (!canAnswer(state)) return state;
+  const run = currentRun(state);
+  const results = [...run.results, correct];
+  const last = run.done || results.length === roundItems(state).length;
+  let next = replaceRun({ ...state, final: false }, last
+    ? { results, done: true, lastCall: false }
+    : { results, index: run.index + 1 });
+  if (last && next.timer.running) next = toggleTimer(next, now);
+  if (!last) next = { ...next, cueId: null, audioPlaying: false };
+  if (!correct) return next;
+  const scored = addScore(next, run.teamId, 1);
+  if (scored === next) return next; // The team was removed meanwhile.
+  const answer = { run: state.runs.length - 1, song: results.length - 1 };
+  return { ...scored, scoreLog: [...scored.scoreLog.slice(0, -1), { ...scored.scoreLog.at(-1), answer }] };
 }
 
 /* ---------- Cues and calibration ---------- */
@@ -351,12 +592,11 @@ const EDITABLE = ['start_at', 'pause_at', 'calibrated'];
 const cueValue = (cue, field) => cue[field] ?? (field === 'calibrated' ? false : null);
 
 function matchTracks(match) {
-  const { rounds } = match;
-  return [
-    ...['warmup', 'blind_verse', '7x30', 'tiebreak'].flatMap((id) => rounds[id].tracks),
-    ...rounds.hit_parade.challenges.flatMap((challenge) => [challenge.song_a, challenge.song_b]),
-    ...Object.values(rounds.cross_genre.pools).flat(),
-  ];
+  return roundIds(match).map((id) => match.rounds[id]).flatMap((round) => [
+    ...(round.tracks ?? []),
+    ...(round.challenges ?? []).flatMap((challenge) => [challenge.song_a, challenge.song_b]),
+    ...(round.sets ?? []).flat(),
+  ]);
 }
 
 /** Edits not yet contained in the match; those of songs outside it are kept. */
@@ -440,7 +680,7 @@ export const editsNeedForce = (state) => state.match !== null && matchTracks(sta
 /** Content of data/cues_patch.json, in the format read by scripts/apply_cues.py. */
 export function cuesPatch(state) {
   return {
-    schema_version: MATCH_SCHEMA,
+    schema_version: PATCH_SCHEMA,
     patches: Object.entries(state.cueEdits).map(([songId, cues]) => ({
       song_id: songId,
       cues: Object.entries(cues).map(([id, edit]) => ({ id, ...edit })),
@@ -455,8 +695,11 @@ export function timerRemaining(timer, now) {
   return timer.running ? Math.max(0, (timer.endsAt - now) / 1000) : timer.remaining;
 }
 
+/** In the 7x30 every team gets the same time, so the DJ can only stop the clock and start it again. */
+export const canSetTimer = (state) => state.round !== '7x30';
+
 export function setTimer(state, seconds) {
-  return { ...state, timer: idleTimer(seconds) };
+  return canSetTimer(state) ? { ...state, timer: idleTimer(seconds) } : state;
 }
 
 export function resetTimer(state) {
@@ -469,48 +712,82 @@ export function toggleTimer(state, now) {
   if (timer.running) {
     return { ...state, timer: { ...timer, remaining: left, endsAt: null, running: false } };
   }
+  // In the 7x30 the clock belongs to a team.
+  if (state.round === '7x30' && !activeRun(state)) return state;
   const remaining = left > 0 ? left : timer.total;
-  return { ...state, timer: { ...timer, remaining, endsAt: now + remaining * 1000, running: true } };
+  const next = {
+    ...startRound(state), final: false, timer: { ...timer, remaining, endsAt: now + remaining * 1000, running: true },
+  };
+  return activeRun(next) ? replaceRun(next, { started: true }) : next;
 }
 
 /** Stops a timer that ran out. Returns the same state when there is nothing to do. */
 export function expireTimer(state, now) {
   if (!state.timer.running || timerRemaining(state.timer, now) > 0) return state;
-  return { ...state, timer: { ...state.timer, remaining: 0, endsAt: null, running: false } };
+  const next = { ...state, timer: { ...state.timer, remaining: 0, endsAt: null, running: false } };
+  return activeRun(next) ? replaceRun(next, { done: true, lastCall: true }) : next;
 }
 
 /* ---------- Public state: the only thing the TV ever receives ---------- */
 
 const publicSong = (track) => ({ title: track.title, artist: track.artist });
 
+function publicGenre(state, id) {
+  const genre = state.match.genres[id];
+  return genre ? { id, label: genre.label, color: genre.color } : null;
+}
+
 function publicReveal(state) {
   const item = currentItem(state);
   if (!item || state.revealStep === 0) return null;
   if (state.round !== 'hit_parade') {
-    const genre = state.match.genres[item.genre];
-    return {
-      ...publicSong(item),
-      genre: genre ? { id: item.genre, label: genre.label, color: genre.color } : null,
-    };
+    return { ...publicSong(item), genre: publicGenre(state, item.genre), year: item.year ?? null };
   }
+  // Songs, then ranking, then year.
+  if (state.revealStep === 1) return { a: publicSong(item.song_a), b: publicSong(item.song_b) };
   return {
     winner: item.winner,
     // Without a verified ranking its source would only confuse the audience.
     chart: item.winner ? item.chart : null,
     a: { ...publicSong(item.song_a), peak: item.song_a.peak },
     b: { ...publicSong(item.song_b), peak: item.song_b.peak },
-    ...(state.revealStep >= 2 ? { year: item.year } : {}),
+    ...(state.revealStep >= 3 ? { year: item.year } : {}),
   };
 }
 
-function publicGenres(state) {
-  if (state.round !== 'cross_genre') return null;
-  return Object.entries(poolsOf(state)).map(([id, pool]) => ({
-    id,
-    label: state.match.genres[id]?.label ?? id,
-    color: state.match.genres[id]?.color ?? null,
-    left: pool.length - (state.usedTracks[id] ?? 0),
-  }));
+/** auction: genre and year are the clues of the game, so they are public from the start of each song. */
+function publicAuction(state) {
+  const item = currentItem(state);
+  if (state.round !== 'auction' || !item || state.intro) return null;
+  return { genre: publicGenre(state, item.genre), year: item.year ?? null, bid: { ...state.bid } };
+}
+
+/** 7x30: the songs already answered; the last one stays secret until its last call is over. */
+function publicRush(state) {
+  const run = currentRun(state);
+  if (!run || !state.teams.some((team) => team.id === run.teamId)) return null;
+  const over = run.done && !run.lastCall;
+  const heard = run.started ? run.index + (over ? 1 : 0) : 0;
+  return {
+    teamId: run.teamId,
+    index: run.index,
+    results: [...run.results],
+    started: run.started,
+    lastCall: run.lastCall,
+    done: over,
+    songs: roundItems(state).slice(0, heard).map(publicSong),
+  };
+}
+
+/** Until a round opens: what the lobby announces, and who is ready. */
+function publicLobby({ match, ready }) {
+  return {
+    rounds: plannedRounds(match),
+    themes: [...(match?.themes ?? [])],
+    // The DJ declares the source before playing, so it is no secret.
+    chart: match?.rounds.hit_parade?.challenges[0].chart ?? null,
+    ready: [...ready],
+  };
 }
 
 /**
@@ -522,14 +799,18 @@ export function toPublicState(state) {
   return {
     teams: state.teams.map(({ id, name, color, score }) => ({ id, name, color, score })),
     round,
+    lobby: round ? null : publicLobby(state),
+    countdown: state.countdown,
+    intro: round !== null && state.intro,
+    themes: round ? [...(state.match.themes ?? [])] : [],
     trackIndex: round ? trackIndex(state) : 0,
     trackTotal: round ? trackTotal(state) : 0,
     revealStep: state.revealStep,
     reveal: publicReveal(state),
     side: round === 'hit_parade' ? state.side : null,
     final: state.final,
-    selectedGenre: round === 'cross_genre' ? state.selectedGenre : null,
-    genres: publicGenres(state),
+    auction: publicAuction(state),
+    rush: publicRush(state),
     timer: { ...state.timer },
     audioPlaying: state.audioPlaying,
     banner: state.banner,
