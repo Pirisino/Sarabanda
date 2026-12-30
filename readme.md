@@ -18,10 +18,10 @@ Apri <http://localhost:8000/web/dj.html>, poi premi **Crea nuova partita** e **A
 
 ### La musica non è inclusa
 
-Brani ed effetti sono protetti da copyright, quindi restano fuori dal repository. Aggiungi i tuoi file:
+Brani ed effetti sono protetti da copyright, quindi restano fuori dal repository. Le cartelle ci sono già, vuote: aggiungi i tuoi file.
 
 - **Brani:** in `data/audio/`, nel percorso scritto in `sources.local_file` di `data/songs.json`. `python scripts/validate_data.py` elenca quelli che mancano. Al posto di un MP3 mancante la console mostra il link YouTube.
-- **Effetti:** in `data/assets/`, con i nomi elencati in `web/js/sfx.js`.
+- **Effetti:** in `data/assets/`, con i nomi elencati in [`data/assets/LEGGIMI.md`](data/assets/LEGGIMI.md).
 
 ## Com'è fatto
 
