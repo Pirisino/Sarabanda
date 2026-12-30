@@ -15,15 +15,17 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import apply_cues  # noqa: E402
 import generate_match as gm  # noqa: E402
+import measure_silence  # noqa: E402
+import serve  # noqa: E402
 from common import (  # noqa: E402
-    HIT_PARADE_PATH,
     SONGS_PATH,
     SarabandaError,
     cues_for_round,
+    filter_songs,
     load_json,
     save_json,
 )
-from validate_data import validate  # noqa: E402
+from validate_data import data_errors, validate  # noqa: E402
 
 def build(*args, **kwargs) -> dict:
     """Rounds only, asserting that the history was honoured."""
@@ -45,119 +47,115 @@ def make_blind(cue_id: str, **extra) -> dict:
                     blind_verse={"stop_after": "a", "next_lyric": "b"}, **extra)
 
 
-def make_archive(per_genre: int = 12, blind_per_genre: int = 2) -> dict:
+def make_archive(per_genre: int = 12, blind_per_genre: int = 2, chart_years: int = 6) -> dict:
+    """Songs 10 and 11 of the first `chart_years` genres are 1st and 5th in the same chart."""
     songs = []
-    for genre in GENRES:
+    for g, genre in enumerate(GENRES):
         for n in range(per_genre):
             cues = [make_cue("intro", ["any"])]
             if n < blind_per_genre:
                 cues += [make_blind("b1"), make_blind("b2")]
             songs.append({
                 "id": f"{genre}_{n}", "title": f"T{n}", "artist": "A", "genre": genre,
-                "year": 2000, "difficulty": 1, "fast_intro": True, "active": True, "cues": cues,
+                "year": 2000, "difficulty": 1,
+                "chart": {"year": 1990 + g, "position": 1 if n == 10 else 5}
+                if n in (10, 11) and g < chart_years else None, "fast_intro": True, "active": True, "cues": cues,
                 "sources": {"local_file": "x.mp3", "spotify_url": "https://open.spotify.com/track/PLACEHOLDER"},
             })
-    return {"schema_version": "1.1", "genres": {g: {"label": g, "color": "#fff"} for g in GENRES},
+    return {"schema_version": "1.1", "chart_source": "FIMI", "genres": {g: {"label": g, "color": "#fff"} for g in GENRES},
             "songs": songs}
 
 
-def make_pairs(count: int = 6) -> dict:
-    return {"pairs": [
-        {"id": f"p{i}", "year": 1990 + i, "chart": "FIMI",
-         "song_a": {"song_id": f"g{i}_10", "peak": 1}, "song_b": {"song_id": f"g{i}_11", "peak": 5}}
-        for i in range(count)
-    ]}
+def chart_of(archive: dict, song_id: str) -> dict:
+    return next(s for s in archive["songs"] if s["id"] == song_id)["chart"]
 
 
 class MatchAssertions(unittest.TestCase):
-    def assert_valid_match(self, rounds: dict, genres: list[str]) -> None:
+    def assert_valid_match(self, rounds: dict, genres: list[str], songs: list[dict] = ()) -> None:
+        tags = {s["id"]: s.get("tags", []) for s in songs}
+        charts = {s["id"]: s["chart"] for s in songs}
+        if songs:
+            for c in rounds["hit_parade"]["challenges"]:
+                for side in ("song_a", "song_b"):
+                    self.assertEqual(charts[c[side]["song_id"]], {"year": c["year"], "position": c[side]["peak"]})
         ids = [t["song_id"] for t in gm.iter_tracks(rounds)]
         self.assertEqual(len(ids), len(set(ids)), "duplicated song")
         self.assertEqual(Counter(t["genre"] for t in rounds["warmup"]["tracks"]),
                          Counter({g: 1 for g in genres}))
         self.assertEqual(len(rounds["blind_verse"]["tracks"]), 6)
         self.assertIn(len(rounds["hit_parade"]["challenges"]), (4, 5))
-        self.assertEqual(list(rounds["cross_genre"]["pools"]), genres)
-        for genre, pool in rounds["cross_genre"]["pools"].items():
-            self.assertIn(len(pool), (2, 3))
-            self.assertEqual({t["genre"] for t in pool}, {genre})
-        self.assertEqual(len(rounds["7x30"]["tracks"]), 10)
+        self.assertEqual(len(rounds["auction"]["tracks"]), 6)
+        self.assertEqual([len(songs) for songs in rounds["7x30"]["sets"]], [7] * 6)
         self.assertEqual(len(rounds["tiebreak"]["tracks"]), 3)
         for track in gm.iter_tracks(rounds):
             self.assertIn(track["cue_id"], [c["id"] for c in track["cues"]])
         for track in rounds["blind_verse"]["tracks"]:
-            cue = next(c for c in track["cues"] if c["id"] == track["cue_id"])
-            self.assertIsNotNone(cue["pause_at"])
-            self.assertTrue(cue["blind_verse"]["next_lyric"])
+            self.assertNotIn("strumentale", tags.get(track["song_id"], []))
 
 
 class RealArchiveTest(MatchAssertions):
     @classmethod
     def setUpClass(cls) -> None:
         cls.archive = load_json(SONGS_PATH)
-        cls.pairs = load_json(HIT_PARADE_PATH)
 
     def test_200_seeds(self) -> None:
         for seed in range(200):
             with self.subTest(seed=seed):
-                rounds = build(self.archive, self.pairs, [], seed, allow_unverified=True)
-                self.assert_valid_match(rounds, list(self.archive["genres"]))
+                rounds = build(self.archive, [], seed)
+                self.assert_valid_match(rounds, list(self.archive["genres"]), self.archive["songs"])
 
-    def test_second_match_recycles_with_other_cues(self) -> None:
-        first = build(self.archive, self.pairs, [], 1, allow_unverified=True)
+    def test_second_match_has_other_blind_verses(self) -> None:
+        first = build(self.archive, [], 1)
         used = gm.updated_history([], first, "m1")
-        second = build(self.archive, self.pairs, used, 2, allow_unverified=True)
-        self.assert_valid_match(second, list(self.archive["genres"]))
-        reused = {f"{t['song_id']}#{t['cue_id']}" for t in second["blind_verse"]["tracks"]}
-        reused &= {e["key"] for e in used}
-        self.assertEqual(len(reused), 4)  # Only 2 of the 6 songs have a second cut.
+        second = build(self.archive, used, 2)
+        self.assert_valid_match(second, list(self.archive["genres"]), self.archive["songs"])
+        heard = {t["song_id"] for t in gm.iter_tracks(first)}
+        self.assertFalse(heard & {t["song_id"] for t in second["blind_verse"]["tracks"]})
 
     def test_seed_still_matters_with_full_history(self) -> None:
-        first = build(self.archive, self.pairs, [], 1, allow_unverified=True)
+        first = build(self.archive, [], 1)
         used = gm.updated_history([], first, "m1")
         finals = {
             frozenset(t["song_id"] for t in
-                      build(self.archive, self.pairs, used, s, allow_unverified=True)["7x30"]["tracks"])
+                      build(self.archive, used, s)["tiebreak"]["tracks"])
             for s in range(10)
         }
         self.assertGreater(len(finals), 1)
 
     def test_archive_has_no_errors(self) -> None:
-        errors, _ = validate(self.archive, self.pairs, ROOT / "data")
+        errors, _ = validate(self.archive, ROOT / "data")
         self.assertEqual(errors, [])
 
 
 class GeneratorTest(MatchAssertions):
     def test_large_archive_uses_extra_songs(self) -> None:
-        rounds = build(make_archive(), make_pairs(), [], 1)
+        rounds = build(make_archive(), [], 1)
         self.assert_valid_match(rounds, GENRES)
         self.assertEqual(len(rounds["hit_parade"]["challenges"]), 5)
-        self.assertTrue(all(len(p) == 3 for p in rounds["cross_genre"]["pools"].values()))
 
     def test_same_seed_same_match(self) -> None:
-        a, b, c = (build(make_archive(), make_pairs(), [], s) for s in (7, 7, 8))
+        a, b, c = (build(make_archive(), [], s) for s in (7, 7, 8))
         self.assertEqual(a, b)
         self.assertNotEqual(a, c)
 
     def test_unheard_songs_come_first(self) -> None:
-        archive = make_archive(per_genre=14)
-        first = build(archive, make_pairs(10), [], 1)
+        archive = make_archive(per_genre=20, chart_years=10)
+        first = build(archive, [], 1)
         used = gm.updated_history([], first, "m1")
-        second = build(archive, make_pairs(10), used, 2)
+        second = build(archive, used, 2)
         heard = {t["song_id"] for t in gm.iter_tracks(first)}
         self.assertFalse(heard & {t["song_id"] for t in second["blind_verse"]["tracks"]})
         self.assertFalse(heard & {c[k]["song_id"] for c in second["hit_parade"]["challenges"]
                                   for k in ("song_a", "song_b")})
 
     def test_scarce_songs_are_kept_for_their_rounds(self) -> None:
-        archive, pairs = make_archive(per_genre=14), make_pairs(10)
-        scarce = {p[k]["song_id"] for p in pairs["pairs"] for k in ("song_a", "song_b")}
-        scarce |= {s["id"] for s in archive["songs"] if len(s["cues"]) > 1}
+        archive = make_archive(per_genre=14, chart_years=10)
+        scarce = {s["id"] for s in archive["songs"] if s["chart"]}
         for seed in range(30):
-            rounds = build(archive, pairs, [], seed)
+            rounds = build(archive, [], seed)
             others = [
-                *rounds["warmup"]["tracks"], *rounds["7x30"]["tracks"], *rounds["tiebreak"]["tracks"],
-                *(t for pool in rounds["cross_genre"]["pools"].values() for t in pool),
+                *rounds["warmup"]["tracks"], *rounds["auction"]["tracks"], *rounds["tiebreak"]["tracks"],
+                *(t for songs in rounds["7x30"]["sets"] for t in songs),
             ]
             self.assertFalse(scarce & {t["song_id"] for t in others})
 
@@ -166,57 +164,106 @@ class GeneratorTest(MatchAssertions):
         for song in archive["songs"]:
             for cue in song["cues"]:
                 cue["calibrated"] = cue["id"] == "b2"
-        rounds = build(archive, make_pairs(), [], 3)
-        self.assertEqual({t["cue_id"] for t in rounds["blind_verse"]["tracks"]}, {"b2"})
+        drawn = [t for seed in range(20) for t in build(archive, [], seed)["blind_verse"]["tracks"]]
+        cut = {t["cue_id"] for t in drawn if t["song_id"].endswith(("_0", "_1"))}
+        self.assertEqual(cut, {"b2"})
 
-    def test_calibrated_cue_beats_unheard_rough_cue(self) -> None:
-        archive = make_archive()
-        blind = [s for s in archive["songs"] if len(s["cues"]) > 1]
-        for song in blind[:6]:
-            song["cues"][1]["calibrated"] = True
-        used = [{"key": f"{s['id']}#b1", "match": "m1"} for s in blind[:6]]
-        rounds = build(archive, make_pairs(), used, 3)
-        self.assertEqual({(t["song_id"], t["cue_id"]) for t in rounds["blind_verse"]["tracks"]},
-                         {(s["id"], "b1") for s in blind[:6]})
+    def test_blind_verse_takes_any_sung_song(self) -> None:
+        archive = make_archive(blind_per_genre=1)
+        for song in archive["songs"]:
+            song["tags"] = ["strumentale"] if song["genre"] in ("g0", "g1") else []
+        drawn = [t for seed in range(20) for t in build(archive, [], seed)["blind_verse"]["tracks"]]
+        self.assertFalse({t["genre"] for t in drawn} & {"g0", "g1"})
+        self.assertEqual({t["cue_id"] for t in drawn if t["song_id"].endswith("_0")}, {"b1"} | {"b2"})
+        self.assertGreater(len({t["song_id"] for t in drawn if not t["song_id"].endswith("_0")}), 30)
+
+    def test_backup_without_a_saved_cut(self) -> None:
+        archive = make_archive(blind_per_genre=0)
+        match = {"id": "m", "mode": "full", "genres": archive["genres"], "rounds": build(archive, [], 1)}
+        self.assertEqual(gm.render_backup(match).count("Ferma dove vuoi"), 6)
 
     def test_missing_songs_are_reported(self) -> None:
+        instrumental = make_archive()
+        for song in instrumental["songs"]:
+            song["tags"] = ["strumentale"]
         with self.assertRaisesRegex(SarabandaError, "Strofa cieca.*servono 6.*disponibili 0"):
-            build(make_archive(blind_per_genre=0), make_pairs(), [], 1)
+            build(instrumental, [], 1)
         archive = make_archive()
-        archive["songs"] = [s for s in archive["songs"] if s["genre"] != "g9" or s["id"] == "g9_5"]
+        archive["songs"] = [s for s in archive["songs"] if s["genre"] != "g9"]
         with self.assertRaisesRegex(SarabandaError, "genere g9"):
-            build(archive, make_pairs(), [], 1)
+            build(archive, [], 1)
 
-    def test_unverified_pairs(self) -> None:
-        for bad_peak in (None, 1, 0, True):
-            pairs = make_pairs(4)
-            pairs["pairs"][0]["song_b"]["peak"] = bad_peak
-            with self.subTest(peak=bad_peak), self.assertRaisesRegex(SarabandaError, "allow-unverified"):
-                build(make_archive(), pairs, [], 1)
-            rounds = build(make_archive(), pairs, [], 1, allow_unverified=True)
-            winners = {c["pair_id"]: c["winner"] for c in rounds["hit_parade"]["challenges"]}
-            self.assertEqual(winners, {"p0": None, "p1": "a", "p2": "a", "p3": "a"})
+    def test_hit_parade_comes_from_the_charts(self) -> None:
+        archive = make_archive()
+        winners = set()
+        for seed in range(20):
+            challenges = build(archive, [], seed)["hit_parade"]["challenges"]
+            self.assertEqual(len({c["year"] for c in challenges}), len(challenges))
+            for c in challenges:
+                for side in ("song_a", "song_b"):
+                    self.assertEqual(chart_of(archive, c[side]["song_id"]),
+                                     {"year": c["year"], "position": c[side]["peak"]})
+                self.assertEqual(c["winner"] == "a", c["song_a"]["peak"] < c["song_b"]["peak"])
+                self.assertEqual(c["chart"], "FIMI")
+                winners.add(c["winner"])
+        self.assertEqual(winners, {"a", "b"}, "the winner must not always be on the same side")
 
-    def test_lower_peak_wins(self) -> None:
-        pairs = make_pairs(4)
-        for pair in pairs["pairs"]:
-            pair["song_a"]["peak"] = 9
-        rounds = build(make_archive(), pairs, [], 1)
-        self.assertEqual({c["winner"] for c in rounds["hit_parade"]["challenges"]}, {"b"})
+    def test_hit_parade_refuses_songs_without_a_chart(self) -> None:
+        archive = make_archive(chart_years=8)
+        # Same year of release as many others: only the chart must count.
+        for song in archive["songs"]:
+            if song["id"] in ("g0_10", "g1_11"):
+                song["chart"] = None
+            if song["id"] in ("g2_10", "g3_11"):
+                del song["chart"]
+        ranked = {s["id"] for s in archive["songs"] if s.get("chart")}
+        for seed in range(30):
+            for c in build(archive, [], seed)["hit_parade"]["challenges"]:
+                self.assertLessEqual({c["song_a"]["song_id"], c["song_b"]["song_id"]}, ranked)
+                self.assertNotIn(c["year"], range(1990, 1994), "a lone ranked song has no opponent")
+
+    def test_incomplete_chart_stops_the_generator(self) -> None:
+        for chart in ({"year": 1990}, {"position": 3}, {"year": 1990, "position": None}, {"year": "1990", "position": 3}, 5):
+            archive = make_archive()
+            archive["songs"][0]["chart"] = chart
+            with self.subTest(chart=chart):
+                self.assertTrue([e for e in data_errors(archive) if "chart richiede" in e])
+
+    def test_one_challenge_per_year(self) -> None:
+        archive = make_archive()
+        chart_of(archive, "g5_10")["year"] = chart_of(archive, "g4_10")["year"]
+        chart_of(archive, "g5_10")["position"] = 9
+        for seed in range(20):
+            years = [c["year"] for c in build(archive, [], seed)["hit_parade"]["challenges"]]
+            self.assertEqual(len(years), len(set(years)))
+
+    def test_too_few_chart_pairs(self) -> None:
+        with self.assertRaisesRegex(SarabandaError, "servono 4 coppie.*utilizzabili 3"):
+            build(make_archive(chart_years=3), [], 1)
 
     def test_inactive_and_slow_songs(self) -> None:
         archive = make_archive()
         for song in archive["songs"]:
             song["active"] = not song["id"].endswith("_4")
             song["fast_intro"] = not song["id"].endswith("_5")
-        rounds = build(archive, make_pairs(), [], 1)
+        rounds = build(archive, [], 1)
         self.assertFalse([t for t in gm.iter_tracks(rounds) if t["song_id"].endswith("_4")])
-        self.assertFalse([t for t in rounds["7x30"]["tracks"] if t["song_id"].endswith("_5")])
+        fast = [*rounds["auction"]["tracks"], *(t for songs in rounds["7x30"]["sets"] for t in songs)]
+        self.assertFalse([t for t in fast if t["song_id"].endswith("_5")])
+
+    def test_7x30_sets_are_equally_hard(self) -> None:
+        archive = make_archive()
+        for n, song in enumerate(archive["songs"]):
+            song["difficulty"] = 1 + n % 3
+        for seed in range(20):
+            totals = [sum(t["difficulty"] for t in songs) for songs in build(archive, [], seed)["7x30"]["sets"]]
+            self.assertLessEqual(max(totals) - min(totals), 2)
 
     def test_cue_rules(self) -> None:
         song = {"id": "s", "cues": []}
         self.assertEqual(cues_for_round(song, "7x30")[0]["start_at"], 0.0)
-        self.assertEqual(cues_for_round(song, "blind_verse"), [])
+        self.assertEqual(cues_for_round(song, "blind_verse")[0]["id"], "virtual")
+        self.assertEqual(cues_for_round({**song, "tags": ["strumentale"]}, "blind_verse"), [])
         song = {"id": "s", "cues": [make_cue("i", ["any"]), make_blind("b")]}
         self.assertEqual([c["id"] for c in cues_for_round(song, "blind_verse")], ["b"])
         self.assertEqual([c["id"] for c in cues_for_round(song, "warmup")], ["i"])
@@ -224,8 +271,22 @@ class GeneratorTest(MatchAssertions):
         self.assertEqual(cues_for_round(only_blind, "warmup"), [])
         self.assertEqual(cues_for_round(only_blind, "hit_parade")[0]["id"], "virtual")
 
+    def test_auction_plays_the_song_from_its_warmup_cue(self) -> None:
+        song = {"id": "s", "cues": [make_cue("i", ["warmup"]), make_cue("f", ["7x30"]), make_cue("o", ["auction"])]}
+        self.assertEqual([c["id"] for c in cues_for_round(song, "auction")], ["i", "o"])
+        self.assertEqual([c["id"] for c in cues_for_round(song, "guess")], ["i"])
+
+    def test_initial_silence_is_skipped(self) -> None:
+        for round_id in ("warmup", "blind_verse", "hit_parade", "auction", "7x30"):
+            self.assertEqual(cues_for_round({"id": "s", "cues": [], "lead_silence": 3.1}, round_id)[0]["start_at"], 3.1)
+        cues = [make_cue("i", ["any"]), make_cue("late", ["any"], start_at=40.0),
+                make_cue("checked", ["any"], start_at=1.0, calibrated=True), make_cue("cut", ["any"], pause_at=2.0)]
+        song = {"id": "s", "cues": cues, "lead_silence": 3.1}
+        self.assertEqual([c["start_at"] for c in cues_for_round(song, "warmup")], [3.1, 40.0, 1.0, 0.0])
+        self.assertEqual(cues[0]["start_at"], 0.0, "the archive must not change")
+
     def test_history_keeps_older_matches(self) -> None:
-        rounds = build(make_archive(), make_pairs(), [], 1)
+        rounds = build(make_archive(), [], 1)
         first = gm.iter_tracks(rounds)[0]
         key = f"{first['song_id']}#{first['cue_id']}"
         entries = gm.updated_history([{"key": key, "match": "old"}], rounds, "new")
@@ -237,6 +298,121 @@ class GeneratorTest(MatchAssertions):
         self.assertEqual(gm._clock(59.96), "01:00.0")
 
 
+class ThemesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.archive = make_archive()
+        self.archive["themes"] = {
+            "old": {"label": "Vecchi", "group": "Epoche", "years": [1960, 1979]},
+            "new": {"label": "Nuovi", "group": "Epoche", "years": [2000, 2009]},
+            "g1": {"label": "Primo", "group": "Temi", "genres": ["g1"]},
+            "loud": {"label": "Forti", "group": "Temi", "tags": ["loud"]},
+        }
+        for n, song in enumerate(self.archive["songs"]):
+            song["year"] = 1970 if n % 2 else 2000
+            song["tags"] = ["loud"] if song["genre"] == "g2" else []
+
+    def chosen(self, *themes: str) -> list[dict]:
+        return filter_songs(self.archive["songs"], self.archive["themes"], list(themes))
+
+    def test_any_theme_of_a_group_every_group(self) -> None:
+        self.assertEqual({s["year"] for s in self.chosen("old")}, {1970})
+        self.assertEqual(len(self.chosen("old", "new")), 120)
+        self.assertEqual({s["genre"] for s in self.chosen("g1", "loud")}, {"g1", "g2"})
+        both = self.chosen("old", "g1", "loud")
+        self.assertEqual({(s["year"], s["genre"]) for s in both}, {(1970, "g1"), (1970, "g2")})
+        self.assertEqual(len(self.chosen()), 120)
+        with self.assertRaisesRegex(SarabandaError, "Temi sconosciuti: nope"):
+            self.chosen("nope")
+
+    def test_simple_match_with_themes(self) -> None:
+        for seed in range(20):
+            rounds = build(self.archive, [], seed, "simple", ["old", "g1", "loud"])
+            tracks = gm.iter_tracks(rounds)
+            self.assertEqual(len(tracks), 12, "all the songs there are, 3 of them for the tiebreak")
+            self.assertEqual(len({t["song_id"] for t in tracks}), 12)
+            self.assertEqual({(t["year"], t["genre"]) for t in tracks}, {(1970, "g1"), (1970, "g2")})
+        self.assertEqual(len(build(self.archive, [], 1, "simple", ["old"])["guess"]["tracks"]), 30)
+
+    def test_songs_without_a_tiebreak_cue_are_still_played(self) -> None:
+        cue = {"id": "c", "rounds": ["warmup", "7x30"], "start_at": 0.0}
+        only_guess = {f"g1_{i}" for i in range(3)}
+        for song in self.archive["songs"]:
+            if song["id"] in only_guess:
+                song["cues"] = [cue]
+        for seed in range(10):
+            rounds = build(self.archive, [], seed, "simple", ["old", "g1", "loud"])
+            played = {t["song_id"] for t in rounds["guess"]["tracks"]}
+            self.assertEqual(only_guess & played, only_guess & {t["song_id"] for t in gm.iter_tracks(rounds)})
+            self.assertEqual(len(gm.iter_tracks(rounds)), 12)
+        with mock.patch.object(serve, "load_json", return_value=self.archive):
+            self.assertEqual(len(serve.filters()["songs"]), 120)
+
+    def test_themed_match_prefers_unheard_songs(self) -> None:
+        first = build(self.archive, [], 1, "simple", ["old"])
+        used = gm.updated_history([], first, "m1")
+        second = build(self.archive, used, 2, "simple", ["old"])
+        heard = {t["song_id"] for t in gm.iter_tracks(first)}
+        # 60 songs, 33 each time: the 27 left must all be there.
+        self.assertEqual(len(heard & {t["song_id"] for t in gm.iter_tracks(second)}), 6)
+
+    def test_too_few_songs_or_wrong_mode(self) -> None:
+        self.archive["songs"] = [s for s in self.archive["songs"] if s["genre"] != "g1" or s["id"] in ("g1_0", "g1_1")]
+        with self.assertRaisesRegex(SarabandaError, "i brani sono 2, ne servono almeno 8"):
+            build(self.archive, [], 1, "simple", ["g1"])
+        with self.assertRaisesRegex(SarabandaError, "solo per la partita semplice"):
+            build(self.archive, [], 1, "full", ["old"])
+
+    def test_broken_themes_are_reported(self) -> None:
+        self.assertEqual(data_errors(self.archive), [])
+        for theme, expected in (
+            ({"label": "x"}, "servono label e group"),
+            ({"label": "x", "group": "g"}, "almeno uno"),
+            ({"label": "x", "group": "g", "years": [1990, 1980]}, "years deve"),
+            ({"label": "x", "group": "g", "genres": ["nope"]}, "genere sconosciuto 'nope'"),
+            ({"label": "x", "group": "g", "tags": "rock"}, "tags deve"),
+        ):
+            self.archive["themes"] = {"bad": theme}
+            with self.subTest(theme=theme):
+                self.assertTrue([e for e in data_errors(self.archive) if expected in e])
+
+    def test_filters_for_the_console(self) -> None:
+        self.archive["songs"][0]["active"] = False
+        with mock.patch.object(serve, "load_json", return_value=self.archive):
+            data = serve.filters()
+        self.assertEqual([t["id"] for t in data["themes"]], ["old", "new", "g1", "loud"])
+        self.assertEqual(len(data["songs"]), 119)
+        self.assertEqual(sum("old" in ids and "g1" in ids for ids in data["songs"]), 6)
+        self.assertNotIn("T1", str(data))
+
+
+class SilenceTest(unittest.TestCase):
+    TEXT = """{ "songs": [
+    { "id": "a",
+      "fast_intro": true,
+      "cues": [{ "id": "b" }] },
+    { "id": "b",
+      "fast_intro": false,
+      "cues": [] }
+] }
+"""
+
+    def test_log(self) -> None:
+        log = "x silence_start: 0\nx silence_end: 1.79 | silence_duration: 1.79\nsilence_start: 9\nsilence_end: 10"
+        self.assertEqual(measure_silence.silence_from_log(log), 1.7)
+        self.assertEqual(measure_silence.silence_from_log("silence_start: 3.2\nsilence_end: 4.1"), 0.0)
+        self.assertEqual(measure_silence.silence_from_log("no silence"), 0.0)
+
+    def test_only_one_line_is_added(self) -> None:
+        text = measure_silence.with_silences(self.TEXT, {"b": 1.7})
+        added = [line for line in text.splitlines() if line not in self.TEXT.splitlines()]
+        self.assertEqual(added, ['      "lead_silence": 1.7,'])
+        self.assertEqual(text.replace(added[0] + "\n", ""), self.TEXT)
+
+    def test_unexpected_layout_is_refused(self) -> None:
+        with self.assertRaisesRegex(SarabandaError, "formato inatteso"):
+            measure_silence.with_silences('{"songs": [{"id": "a"}]}', {"a": 1.0})
+
+
 class FilesTest(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -246,16 +422,14 @@ class FilesTest(unittest.TestCase):
         self.archive["songs"][0]["sources"]["spotify_url"] = "https://open.spotify.com/track/real"
         self.archive["songs"][0]["title"] = "Perché è così"
         save_json(self.dir / "songs.json", self.archive)
-        save_json(self.dir / "hp.json", make_pairs())
 
     def generate(self, *argv: str) -> dict:
         return gm.run(gm.parse_args(["--date", "20261231", "--seed", "1", *argv]),
-                      self.dir / "songs.json", self.dir / "hp.json",
-                      self.dir / "history.json", self.dir / "matches")
+                      self.dir / "songs.json", self.dir / "history.json", self.dir / "matches")
 
     def test_dry_run_writes_nothing(self) -> None:
         self.generate("--dry-run")
-        self.assertEqual({p.name for p in self.dir.iterdir()}, {"songs.json", "hp.json"})
+        self.assertEqual({p.name for p in self.dir.iterdir()}, {"songs.json"})
 
     def test_files_overwrite_and_reset(self) -> None:
         match = self.generate()
@@ -277,6 +451,41 @@ class FilesTest(unittest.TestCase):
         history = load_json(self.dir / "history.json")["used"]
         self.assertEqual({e["match"] for e in history}, {"match_20261231", "match_20270101"})
 
+    def test_next_match_never_replaces_one(self) -> None:
+        folder, history = self.dir / "matches", self.dir / "history.json"
+        paths = ("full", self.dir / "songs.json", history, folder)
+        first, second = gm.create_next_match(*paths), gm.create_next_match(*paths)
+        self.assertEqual(second["id"], f"{first['id']}_2")
+        self.assertEqual(load_json(folder / f"{first['id']}.json"), first)
+        self.assertEqual(load_json(folder / f"{second['id']}.json"), second)
+        self.assertEqual({e["match"] for e in load_json(history)["used"]}, {first["id"], second["id"]})
+
+    def test_simple_match(self) -> None:
+        match = self.generate("--mode", "simple")
+        self.assertEqual((match["mode"], list(match["rounds"])), ("simple", ["guess", "tiebreak"]))
+        tracks = match["rounds"]["guess"]["tracks"]
+        self.assertEqual(Counter(t["genre"] for t in tracks), Counter({g: 3 for g in GENRES}))
+        everything = gm.iter_tracks(match["rounds"])
+        self.assertEqual(len({t["song_id"] for t in everything}), 33)
+        backup = (self.dir / "matches" / "match_20261231_backup.md").read_text(encoding="utf-8")
+        self.assertIn("## Indovina la Canzone", backup)
+        self.assertEqual(len(load_json(self.dir / "history.json")["used"]), 33)
+        # The next one plays other songs.
+        following = self.generate("--mode", "simple", "--date", "20270101")
+        heard = {t["song_id"] for t in everything}
+        self.assertFalse(heard & {t["song_id"] for t in following["rounds"]["guess"]["tracks"]})
+
+    def test_simple_match_names_its_round_in_errors(self) -> None:
+        archive = make_archive(per_genre=2)
+        with self.assertRaisesRegex(SarabandaError, r"Indovina la Canzone \(genere g0\): servono 3"):
+            gm.build_rounds(archive, [], 1, "simple")
+
+    def test_match_names(self) -> None:
+        self.assertEqual(gm.parse_args(["--date", "20261231_2"]).date, "20261231_2")
+        for bad in ("20261331", "20261231_", "20261231_1", "20261231_x", "../20261231"):
+            with self.subTest(bad), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                gm.parse_args(["--date", bad])
+
     def test_reset_history(self) -> None:
         path = self.dir / "history.json"
         self.generate()
@@ -286,31 +495,27 @@ class FilesTest(unittest.TestCase):
             self.assertEqual(load_json(path)["used"] == [], expected)
 
     def test_bad_data_writes_nothing(self) -> None:
-        def pause(a, p): a["songs"][0]["cues"][1]["pause_at"] = 1.0
-        def comma(a, p): a["songs"][0]["cues"][1]["start_at"] = "28,0"
-        def verse(a, p): del a["songs"][0]["cues"][1]["blind_verse"]["stop_after"]
-        def twice(a, p): p["pairs"][0]["song_b"]["song_id"] = p["pairs"][0]["song_a"]["song_id"]
-        def chart(a, p): p["pairs"][0]["chart"] = None
-        def year(a, p): del p["pairs"][0]["year"]
-        def ghost(a, p): del p["pairs"][0]["song_a"]["song_id"]
-        for damage in (pause, comma, verse, twice, chart, year, ghost):
-            archive, pairs = copy.deepcopy(self.archive), make_pairs()
-            damage(archive, pairs)
+        def pause(a): a["songs"][0]["cues"][1]["pause_at"] = 1.0
+        def comma(a): a["songs"][0]["cues"][1]["start_at"] = "28,0"
+        def verse(a): del a["songs"][0]["cues"][1]["blind_verse"]["stop_after"]
+        def twice(a): chart_of(a, "g0_11")["position"] = 1
+        def source(a): del a["chart_source"]
+        def year(a): del chart_of(a, "g0_10")["year"]
+        def place(a): chart_of(a, "g0_10")["position"] = 0
+        def shape(a): a["songs"][0]["chart"] = 5
+        for damage in (pause, comma, verse, twice, source, year, place, shape):
+            archive = copy.deepcopy(self.archive)
+            damage(archive)
             save_json(self.dir / "songs.json", archive)
-            save_json(self.dir / "hp.json", pairs)
             with self.subTest(damage.__name__), self.assertRaisesRegex(SarabandaError, "da correggere"):
                 self.generate()
             self.assertFalse((self.dir / "matches").exists())
 
-    def test_missing_peak_and_bad_history(self) -> None:
-        pairs = make_pairs(4)
-        del pairs["pairs"][0]["song_a"]["peak"]
-        save_json(self.dir / "hp.json", pairs)
-        self.generate("--allow-unverified", "--dry-run")
+    def test_bad_history(self) -> None:
         for broken in ({}, {"used": [{"key": "a#b"}]}):
             save_json(self.dir / "history.json", broken)
             with self.assertRaisesRegex(SarabandaError, "Storico non valido"):
-                self.generate("--allow-unverified")
+                self.generate()
 
     def test_broken_json(self) -> None:
         (self.dir / "songs.json").write_text("{", encoding="utf-8")
@@ -367,24 +572,24 @@ class ApplyCuesTest(unittest.TestCase):
 
 class ValidateTest(unittest.TestCase):
     def test_detects_problems(self) -> None:
-        archive, pairs = make_archive(), make_pairs()
+        archive = make_archive()
         archive["songs"][1]["id"] = "g0_0"
         archive["songs"][2]["genre"] = "nope"
         archive["songs"][3]["cues"][0]["pause_at"] = 0.0
         del archive["songs"][4]["title"]
-        pairs["pairs"][0]["song_a"]["song_id"] = "ghost"
-        errors, _ = validate(archive, pairs, Path("missing"))
+        errors, _ = validate(archive, Path("missing"))
         text = "\n".join(errors)
         for expected in ("id duplicato: g0_0", "genere sconosciuto 'nope'", "pause_at deve",
-                         "campi mancanti ['title']", "brano inesistente ghost"):
+                         "campi mancanti ['title']"):
             self.assertIn(expected, text)
 
     def test_warnings(self) -> None:
-        pairs = make_pairs()
-        pairs["pairs"][1]["song_a"]["peak"] = None
-        errors, warnings = validate(make_archive(), pairs, Path("missing"))
+        archive = make_archive()
+        del archive["songs"][0]["chart"]
+        errors, warnings = validate(archive, Path("missing"))
         self.assertEqual(errors, [])
-        self.assertTrue(any(w.startswith("p1:") for w in warnings))
+        self.assertTrue(any("'chart'" in w and "g0_0" in w for w in warnings))
+        self.assertTrue(any("solo 6 anni" in w for w in warnings))
         self.assertTrue(any("MP3 mancante" in w for w in warnings))
 
 
