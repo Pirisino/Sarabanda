@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import copy
+import http.client
+import json
 import sys
 import tempfile
+import threading
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -270,6 +273,10 @@ class GeneratorTest(MatchAssertions):
         only_blind = {"id": "s", "cues": [make_blind("b")]}
         self.assertEqual(cues_for_round(only_blind, "warmup"), [])
         self.assertEqual(cues_for_round(only_blind, "hit_parade")[0]["id"], "virtual")
+        # Cues made in the console have no lyrics.
+        song = {"id": "s", "cues": [make_cue("i", ["any"]), make_cue("mine", ["blind_verse"])]}
+        self.assertEqual([c["id"] for c in cues_for_round(song, "blind_verse")], ["mine"])
+        self.assertEqual([c["id"] for c in cues_for_round(song, "hit_parade")], ["i"])
 
     def test_auction_plays_the_song_from_its_warmup_cue(self) -> None:
         song = {"id": "s", "cues": [make_cue("i", ["warmup"]), make_cue("f", ["7x30"]), make_cue("o", ["auction"])]}
@@ -557,6 +564,24 @@ class ApplyCuesTest(unittest.TestCase):
             self.archive, self.patch("g0_5", id="hook", rounds=["7x30"], start_at=42.0))
         self.assertEqual(self.cue(result, 5, "hook")["start_at"], 42.0)
 
+    def test_first_new_cue_keeps_the_start_of_the_song(self) -> None:
+        self.archive["songs"][5]["cues"] = []
+        patch = self.patch("g0_5", id="t", label="Ritornello", rounds=["any"], start_at=42, pause_at=50)
+        result, changed, _ = apply_cues.apply_patch(self.archive, patch)
+        self.assertEqual([c["id"] for c in result["songs"][5]["cues"]], ["virtual", "t"])
+        self.assertEqual(changed, ["g0_5#t"])
+        self.assertIs(type(self.cue(result, 5, "t")["start_at"]), float)
+        # An edit of the start itself adds nothing else.
+        result, _, _ = apply_cues.apply_patch(self.archive, self.patch("g0_5", id="virtual", start_at=3.0))
+        self.assertEqual([(c["id"], c["start_at"]) for c in result["songs"][5]["cues"]], [("virtual", 3.0)])
+
+    def test_deleted_cue(self) -> None:
+        result, changed, _ = apply_cues.apply_patch(self.archive, self.patch("g0_1", id="b1", deleted=True))
+        self.assertEqual([c["id"] for c in result["songs"][1]["cues"]], ["intro", "b2"])
+        self.assertEqual(changed, ["g0_1#b1"])
+        self.assertEqual(apply_cues.apply_patch(self.archive, self.patch("g0_1", id="gone", deleted=True))[1], [])
+        self.assertEqual(apply_cues.apply_patch(self.archive, self.patch("g0_0", id="b1", deleted=True))[2], ["g0_0#b1"])
+
     def test_invalid_patches(self) -> None:
         for patch in (
             {},
@@ -568,6 +593,93 @@ class ApplyCuesTest(unittest.TestCase):
         ):
             with self.subTest(patch=patch), self.assertRaises(SarabandaError):
                 apply_cues.apply_patch(self.archive, patch)
+
+
+class ArchiveLayoutTest(unittest.TestCase):
+    """The archive is edited by hand: saving a cue must not touch the rest of the file."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "songs.json"
+        self.text = SONGS_PATH.read_text(encoding="utf-8")
+        self.path.write_text(self.text, encoding="utf-8", newline="\n")
+        self.songs = load_json(SONGS_PATH)["songs"]
+
+    def save(self, song_id: str, *cues: dict) -> list[str]:
+        """Save and return the lines that were not there before."""
+        apply_cues.save_patch({"patches": [{"song_id": song_id, "cues": list(cues)}]}, True, songs_path=self.path)
+        old = self.text.splitlines()
+        return [line for line in self.path.read_text(encoding="utf-8").splitlines() if line not in old]
+
+    def test_only_the_edited_cue_changes(self) -> None:
+        song = next(s for s in self.songs if len(s["cues"]) > 1)
+        added = self.save(song["id"], {"id": song["cues"][1]["id"], "pause_at": 99.5})
+        self.assertEqual(len(added), 1)
+        self.assertIn('"pause_at": 99.5', added[0])
+        self.assertEqual(len(self.path.read_text(encoding="utf-8").splitlines()), len(self.text.splitlines()))
+
+    def test_new_and_deleted_cue(self) -> None:
+        song = next(s for s in self.songs if not s["cues"])
+        added = self.save(song["id"], {"id": "t", "label": "Perché", "rounds": ["any"], "start_at": 42})
+        self.assertEqual(len([line for line in added if '"start_at"' in line]), 2)
+        self.assertIn('"label": "Perché"', added[-1])
+        self.save(song["id"], {"id": "t", "deleted": True}, {"id": "virtual", "deleted": True})
+        self.assertEqual(self.path.read_text(encoding="utf-8"), self.text)
+
+    def test_nothing_is_written_when_the_layout_is_unknown(self) -> None:
+        text = '{"songs": [{"id": "a", "cues": []}]}'
+        self.path.write_text(text, encoding="utf-8")
+        with self.assertRaisesRegex(SarabandaError, "formato inatteso"):
+            self.save("a", {"id": "t", "rounds": ["any"], "start_at": 1.0})
+        self.assertEqual(self.path.read_text(encoding="utf-8"), text)
+
+
+class SaveCuesRequestTest(unittest.TestCase):
+    """The console saves through the server, and only the console may do it."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "songs.json"
+        self.path.write_text(SONGS_PATH.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+        save = apply_cues.save_patch
+        patcher = mock.patch.object(serve, "save_patch", lambda patch, force: save(patch, force, songs_path=self.path))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        silent = mock.patch.object(serve.Handler, "log_message")
+        silent.start()
+        self.addCleanup(silent.stop)
+        self.server = serve.Server((serve.HOST, 0), serve.Handler)
+        self.addCleanup(self.server.server_close)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+
+    def post(self, body: bytes, origin: str | None = None) -> tuple[int, dict]:
+        host = f"localhost:{self.server.server_port}"
+        connection = http.client.HTTPConnection(serve.HOST, self.server.server_port, timeout=5)
+        self.addCleanup(connection.close)
+        connection.request("POST", "/api/save-cues", body, {"Host": host, "Origin": origin or f"http://{host}"})
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+
+    def test_save(self) -> None:
+        song = next(s for s in load_json(self.path)["songs"] if s["cues"])
+        cue_id = song["cues"][0]["id"]
+        patch = {"patches": [{"song_id": song["id"], "cues": [{"id": cue_id, "start_at": 7}]}]}
+        self.assertEqual(self.post(json.dumps(patch).encode()), (200, {"changed": [f"{song['id']}#{cue_id}"]}))
+        saved = next(s for s in load_json(self.path)["songs"] if s["id"] == song["id"])
+        self.assertEqual(saved["cues"][0]["start_at"], 7.0)
+
+    def test_refused(self) -> None:
+        before = self.path.read_bytes()
+        self.assertEqual(self.post(b'{"patches": []}', origin="http://example.com")[0], 403)
+        for body in (b"{", b"[]", b"{}", b'{"patches": [{"song_id": "nope", "cues": []}]}'):
+            with self.subTest(body):
+                status, answer = self.post(body)
+                self.assertEqual(status, 500)
+                self.assertTrue(answer["error"])
+        self.assertEqual(self.path.read_bytes(), before)
 
 
 class ValidateTest(unittest.TestCase):

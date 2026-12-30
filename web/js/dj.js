@@ -48,11 +48,14 @@ let lastRushPress = 0;
 
 /* ---------- State changes ---------- */
 
+/** Songs never repeat in a match. The track object is no identity: saving its cues makes a new one. */
+const songId = (from) => game.currentTrack(from)?.song_id;
+
 /** Single entry point for every change: draws, sends to the TV, saves. */
 function update(next) {
   if (next === state) return;
   const previous = state;
-  const trackChanged = game.currentTrack(next) !== game.currentTrack(previous);
+  const trackChanged = songId(next) !== songId(previous);
   const cueChanged = game.currentCue(next)?.id !== game.currentCue(previous)?.id;
   if (next.round && next.round !== previous.round) sfx('mooseca');
   if (trackChanged || cueChanged) testingCut = false;
@@ -121,7 +124,7 @@ async function loadAudio() {
   }
   applyCue();
   const loaded = await deck.load(url);
-  if (track !== game.currentTrack(state)) return; // The DJ has moved on: a newer load is in charge.
+  if (track?.song_id !== songId(state)) return; // The DJ has moved on: a newer load is in charge.
   audioLoading = false;
   if (loaded || audioError) renderDeck();
   // In the 7x30 the next song must start by itself.
@@ -402,7 +405,9 @@ function renderCues() {
   },
   el('span', {}, cue.label ?? cue.id),
   el('span', { className: 'mono' }, cueTimes(cue)),
-  cue.pause_at && !cue.calibrated && el('span', { className: 'dj-badge' }, 'Da calibrare'))));
+  game.isBlindOnly(cue) && el('span', { className: 'dj-badge blind' }, 'Strofa cieca'),
+  cue.pause_at && !cue.calibrated && el('span', { className: 'dj-badge' }, 'Da calibrare'),
+  game.isCueEdited(state, cue) && el('span', { className: 'dj-badge' }, 'Da salvare'))));
 }
 
 function cueTimes(cue) {
@@ -437,12 +442,23 @@ function renderPlayer(track) {
   renderTime();
 }
 
+/** Where the end of the cue does not stop the music, or stops it also elsewhere. */
+function endNote(cue) {
+  if (state.round === 'auction') return "Nell'Asta la fine non conta: la musica si ferma dopo i secondi offerti.";
+  if (inRush()) return 'Nel 7x30 la fine non conta: la musica si ferma con il tempo.';
+  if (state.round !== 'blind_verse') return '';
+  return game.isBlindOnly(cue)
+    ? 'Nella Strofa cieca la fine è un promemoria sulla barra: il brano lo fermi tu.'
+    : 'Questa tranche vale anche nelle altre manche, dove la musica si ferma alla fine. Per usarla solo qui, crea una nuova tranche.';
+}
+
 function renderCalibration(cue) {
   const edits = game.countEdits(state);
   // Only a cut must be exact: without one, an unchecked start is no cause for alarm.
-  $('cal-label').textContent = cue.pause_at ? 'Calibra il taglio:' : 'Calibra il punto di partenza';
-  $('cal-status').textContent = cue.calibrated ? 'calibrato' : cue.pause_at ? 'da calibrare' : '';
+  $('cal-status').textContent = cue.calibrated ? 'calibrata' : cue.pause_at ? 'da calibrare' : '';
   $('cal-status').classList.toggle('done', Boolean(cue.calibrated));
+  // Not while the DJ is typing: the caret would jump.
+  if (document.activeElement !== $('cal-name')) $('cal-name').value = cue.label ?? cue.id;
   const row = (label, field) => {
     const time = cue[field] ?? null;
     const button = (text, ariaLabel, value, disabled = false) => el('button', {
@@ -457,16 +473,18 @@ function renderCalibration(cue) {
       button('Segna qui', 'segna qui', () => deck.currentTime),
       button('−0,1', 'un decimo prima', () => time - NUDGE_SECONDS, !time),
       button('+0,1', 'un decimo dopo', () => time + NUDGE_SECONDS, time === null),
-      field === 'pause_at' && button('Togli', 'togli', () => null, time === null || Boolean(cue.rounds?.includes('blind_verse'))));
+      field === 'pause_at' && button('Togli', 'togli', () => null, time === null || Boolean(cue.blind_verse)));
   };
-  // Songs without a saved verse use a cue shared with other rounds: a stop set here would cut them there.
-  const canStop = state.round !== 'blind_verse' || Boolean(cue.blind_verse);
-  $('cal-rows').replaceChildren(row('Inizio', 'start_at'), ...(canStop ? [row('Stop', 'pause_at')] : []));
+  $('cal-rows').replaceChildren(row('Inizio', 'start_at'), row('Fine', 'pause_at'));
+  $('cal-note').textContent = endNote(cue);
+  $('cal-new').disabled = !deck.ready;
+  $('cal-remove').disabled = !game.canRemoveCue(state);
   $('cal-test').disabled = !deck.ready || !cue.pause_at;
   $('cal-done').disabled = Boolean(cue.calibrated);
-  $('cal-revert').disabled = !game.isCueEdited(state);
+  $('cal-revert').disabled = !game.canRevertCue(state);
   $('cal-export').disabled = edits === 0;
-  $('cal-export').textContent = `Esporta modifiche (${edits})`;
+  $('cal-save').disabled = edits === 0 || savingCues;
+  $('cal-save').textContent = savingCues ? 'Salvo…' : `Salva (${edits})`;
 }
 
 function editCue(change) {
@@ -483,6 +501,41 @@ function testCut() {
   applyCue();
   deck.seek(Math.max(cue.start_at ?? 0, cue.pause_at - CUT_PREVIEW_SECONDS));
   deck.play();
+}
+
+/** The new cue starts where the song is now, so it can be added while listening. */
+function newCue() {
+  update(game.addCue(state, `tranche_${crypto.randomUUID().slice(0, 8)}`, deck.currentTime));
+}
+
+async function removeCue() {
+  const cue = game.currentCue(state);
+  if (game.isCueInMatch(state) && !(await confirmAction(
+    'Eliminare la tranche?',
+    `"${cue.label ?? cue.id}" sparirà dall'archivio quando premi Salva.`,
+    'Elimina',
+  ))) return;
+  if (game.currentCue(state)?.id === cue.id) update(game.removeCue(state));
+}
+
+let savingCues = false;
+
+/** Writes every pending edit into songs.json. The match in use takes them at once. */
+async function saveCues() {
+  const edits = state.cueEdits;
+  savingCues = true;
+  renderDeck();
+  try {
+    await post('/api/save-cues', game.cuesPatch(state));
+    update(game.applySavedCues(state, edits));
+    toast('Tranche salvate: valgono in questa partita e nelle prossime');
+  } catch (error) {
+    console.error('Tranche non salvate', error);
+    toast(`Tranche non salvate: ${error.message}. Restano in questa pagina: puoi riprovare`, true);
+  } finally {
+    savingCues = false;
+    renderDeck();
+  }
 }
 
 /** Saves the calibration where apply_cues.py looks for it: the DJ picks the data folder. */
@@ -736,6 +789,19 @@ function renderThemeCount() {
   $('new-match-create').disabled = !enough;
 }
 
+/** Sends a command to serve.py and returns its answer. */
+async function post(url, data) {
+  const body = data && JSON.stringify(data);
+  const response = await fetch(url, { method: 'POST', body }).catch(() => {
+    throw new Error('il server locale non risponde');
+  });
+  // 501 comes from another server, 404 from a serve.py started before an update.
+  if ([404, 501].includes(response.status)) throw new Error('riavvia il server con: python scripts/serve.py');
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+
 /** The server draws the songs and saves the files; the match is then loaded straight away. */
 async function createMatch() {
   $('new-match-warning').hidden = !game.hasProgress(state);
@@ -748,12 +814,7 @@ async function createMatch() {
   button.disabled = true;
   button.textContent = 'Creo la partita…';
   try {
-    const response = await fetch(`/api/new-match?${query}`, { method: 'POST' }).catch(() => {
-      throw new Error('il server locale non risponde');
-    });
-    if (response.status === 501) throw new Error('avvia il server con: python scripts/serve.py');
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
+    const result = await post(`/api/new-match?${query}`);
     checkMatch(result);
     update(game.loadMatch(state, result));
     toast(`Partita creata e caricata: ${result.id}.json`);
@@ -918,6 +979,9 @@ function bindControls() {
   on('cal-test', testCut);
   on('cal-done', () => editCue({ calibrated: true }));
   on('cal-revert', () => update(game.revertCue(state)));
+  on('cal-new', newCue);
+  on('cal-remove', removeCue);
+  on('cal-save', saveCues);
   on('cal-export', exportCues);
   on('timer-toggle', toggleTimer);
   on('timer-reset', () => update(game.resetTimer(state)));
@@ -949,6 +1013,11 @@ function bindControls() {
     deck.seek(((event.clientX - box.left) / box.width) * deck.duration);
   });
   $('teams-form').addEventListener('submit', () => update(game.setTeams(state, teamDraft)));
+  // At every key, not at the end: leaving the field by a click must not redraw the button under the mouse.
+  $('cal-name').maxLength = game.MAX_CUE_LABEL_LENGTH;
+  $('cal-name').addEventListener('input', () => editCue({ label: $('cal-name').value }));
+  $('cal-name').addEventListener('keydown', (event) => { if (event.key === 'Enter') $('cal-name').blur(); });
+  $('cal-name').addEventListener('blur', () => { $('cal-name').value = game.currentCue(state)?.label ?? ''; });
   $('banner').maxLength = game.MAX_BANNER_LENGTH;
   $('banner').value = state.banner;
   $('banner-form').addEventListener('submit', (event) => {

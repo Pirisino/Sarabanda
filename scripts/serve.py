@@ -1,8 +1,9 @@
 """Local web server for the console and the TV. Run: python scripts/serve.py
 
-Besides the files it answers two requests of the console:
+Besides the files it answers three requests of the console:
 GET  /api/filters                                    themes for a simple match, and how songs fall in them
 POST /api/new-match?mode=full|simple&themes=a,b      creates a match and returns it
+POST /api/save-cues                                  writes the cues edited by the DJ into songs.json
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from apply_cues import save_patch
 from common import SONGS_PATH, Json, SarabandaError, in_theme, load_json, setup_console
 from generate_match import (
     GUESS_COUNT,
@@ -32,8 +34,10 @@ ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
 LOCAL_NAMES = ("localhost", HOST)
 
-# Two matches created at once would overwrite each other's history.
-_creating = threading.Lock()
+MAX_BODY_BYTES = 2_000_000
+
+# Two requests at once would overwrite each other's changes to the history or to the archive.
+_writing = threading.Lock()
 
 
 def filters() -> Json:
@@ -78,10 +82,9 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json(500, {"error": str(error)})
 
     def do_POST(self) -> None:
-        url = urlsplit(self.path)
-        query = parse_qs(url.query)
-        mode, themes = (query.get(name, [default])[0] for name, default in (("mode", "full"), ("themes", "")))
-        if url.path != "/api/new-match" or mode not in MODES:
+        actions = {"/api/new-match": self._new_match, "/api/save-cues": self._save_cues}
+        action = actions.get(urlsplit(self.path).path)
+        if action is None:
             self._send_json(404, {"error": "Comando sconosciuto"})
             return
         # Any web site open in the browser can send requests here: accept only our own pages.
@@ -90,12 +93,33 @@ class Handler(SimpleHTTPRequestHandler):
             self._send_json(403, {"error": "Richiesta non autorizzata"})
             return
         try:
-            with _creating:
-                match = create_next_match(mode, themes=themes)
+            with _writing:
+                result = action()
         except (SarabandaError, OSError) as error:
             self._send_json(500, {"error": str(error)})
             return
-        self._send_json(200, match)
+        self._send_json(200, result)
+
+    def _new_match(self) -> Json:
+        query = parse_qs(urlsplit(self.path).query)
+        mode, themes = (query.get(name, [default])[0] for name, default in (("mode", "full"), ("themes", "")))
+        if mode not in MODES:
+            raise SarabandaError(f"Modalità sconosciuta: {mode}")
+        return create_next_match(mode, themes=themes)
+
+    def _save_cues(self) -> Json:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY_BYTES:
+            raise SarabandaError("Troppe modifiche in una volta")
+        try:
+            patch = json.loads(self.rfile.read(length))
+        except ValueError as error:
+            raise SarabandaError(f"Modifiche non leggibili: {error}") from error
+        if not isinstance(patch, dict):
+            raise SarabandaError("Modifiche non leggibili: serve un oggetto JSON")
+        # Whoever saves sees the times being replaced: no need to protect calibrated cues.
+        changed, _ = save_patch(patch, force=True)
+        return {"changed": changed}
 
     def _send_json(self, status: int, data: Json) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")

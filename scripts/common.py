@@ -63,6 +63,7 @@ def save_json(path: Path, data: Json) -> None:
 
 
 INSTRUMENTAL_TAG = "strumentale"
+BLIND_ROUND = "blind_verse"
 
 
 def virtual_cue(start_at: float = 0.0) -> Json:
@@ -94,23 +95,24 @@ def song_cues(song: Json) -> list[Json]:
     ] or [_first_cue(song)]
 
 
+def is_blind_only(cue: Json) -> bool:
+    """Cues made for the blind verse alone: the other rounds must not play them."""
+    return all(r == BLIND_ROUND for r in cue["rounds"])
+
+
 def cues_for_round(song: Json, round_id: str) -> list[Json]:
     """Cues of the song that can be played in the given round."""
     cues = song_cues(song)
-    if round_id == "blind_verse":
+    if round_id == BLIND_ROUND:
         if INSTRUMENTAL_TAG in song.get("tags", []):
             return []  # Nothing to sing.
-        hinted = [
-            c for c in cues
-            if round_id in c["rounds"] and c.get("blind_verse") and c.get("pause_at") is not None
-        ]
-        # The DJ stops the song by hand, so a saved cut helps but is not required.
-        return hinted or [c for c in cues if not c.get("blind_verse")] or [_first_cue(song)]
+        # The DJ stops the song by hand, so a cue made for this round helps but is not required.
+        return [c for c in cues if round_id in c["rounds"]] or cues
     accepted = {round_id, ANY_ROUND, *(("warmup",) if round_id in WARMUP_LIKE else ())}
     matching = [c for c in cues if accepted & set(c["rounds"])]
     if not matching and round_id == "hit_parade":
         # The pair dictates the song, so any non-blind cue is acceptable.
-        return [c for c in cues if not c.get("blind_verse")] or [_first_cue(song)]
+        return [c for c in cues if not is_blind_only(c)] or [_first_cue(song)]
     return matching
 
 

@@ -89,13 +89,18 @@
             <div class="dj-timeline-mark pause" id="mark-pause"></div>
           </div>
           <details class="dj-calibration" id="calibration">
-            <summary><span id="cal-label"></span> <span class="dj-cal-status" id="cal-status"></span></summary>
+            <summary>Tranche: inizio e fine <span class="dj-cal-status" id="cal-status"></span></summary>
+            <label class="dj-cal-name">Nome <input type="text" id="cal-name" autocomplete="off"></label>
             <div class="dj-cal-rows" id="cal-rows"></div>
+            <p class="dj-cal-note" id="cal-note"></p>
             <div class="dj-cal-actions">
-              <button class="btn btn-sm" id="cal-test">Prova taglio</button>
+              <button class="btn btn-sm btn-solid-cyan" id="cal-save"></button>
+              <button class="btn btn-sm" id="cal-new" title="Parte dal punto in cui è il brano">+ Nuova tranche</button>
+              <button class="btn btn-sm" id="cal-test">Prova la fine</button>
               <button class="btn btn-sm" id="cal-done">Segna come calibrata</button>
               <button class="btn btn-sm" id="cal-revert">Ripristina</button>
-              <button class="btn btn-sm btn-solid-cyan" id="cal-export"></button>
+              <button class="btn btn-sm" id="cal-remove">Elimina</button>
+              <button class="btn btn-sm" id="cal-export" title="File per apply_cues.py, se il salvataggio non riesce">Esporta</button>
             </div>
           </details>
         </div>
@@ -121,7 +126,7 @@
           </details>
         </div>
 
-        <div class="dj-cues" id="cues" role="group" aria-label="Punti di partenza"></div>
+        <div class="dj-cues" id="cues" role="group" aria-label="Tranche del brano"></div>
       </div>
 
       <div class="dj-deck-footer">

@@ -11,6 +11,7 @@ export const MIN_TEAMS = 2;
 export const MAX_TEAMS = 6;
 export const MAX_NAME_LENGTH = 18;
 export const MAX_BANNER_LENGTH = 80;
+export const MAX_CUE_LABEL_LENGTH = 40;
 const SCORE_LOG_LIMIT = 50;
 
 /** Each colour is a `--team-<name>` variable in common.css. */
@@ -515,6 +516,8 @@ export function stopAt(state) {
   const cue = currentCue(state);
   // In the blind verse the DJ stops the song by hand, so the saved cut is only a hint.
   if (!cue || state.round === 'blind_verse') return null;
+  // In the 7x30 silence would cost seconds: only the clock stops the music.
+  if (state.round === '7x30') return null;
   if (state.round !== 'auction') return cue.pause_at ?? null;
   // After the reveal the song plays on, for the pleasure of it.
   return state.bid.seconds === null || state.revealStep > 0 ? null : (cue.start_at ?? 0) + state.bid.seconds;
@@ -588,8 +591,25 @@ export function answerRun(state, correct, now) {
 
 /* ---------- Cues and calibration ---------- */
 
-const EDITABLE = ['start_at', 'pause_at', 'calibrated'];
+const EDITABLE = ['start_at', 'pause_at', 'calibrated', 'label'];
 const cueValue = (cue, field) => cue[field] ?? (field === 'calibrated' ? false : null);
+
+/** Cues made for the blind verse alone: the other rounds do not play them. */
+export const isBlindOnly = (cue) => Boolean(cue.rounds?.length) && cue.rounds.every((id) => id === 'blind_verse');
+
+/** Cues of a track with the edits of the DJ: changed, added and deleted ones. */
+function mergeCues(cues, edits = {}) {
+  const known = new Set(cues.map((cue) => cue.id));
+  const merged = [
+    ...cues.map((cue) => ({ ...cue, ...edits[cue.id] })),
+    ...Object.entries(edits).filter(([id]) => !known.has(id)).map(([id, edit]) => ({ id, ...edit })),
+  ].filter((cue) => !cue.deleted);
+  // A song always needs a cue to play, whatever was deleted in another match.
+  return merged.length > 0 ? merged : cues;
+}
+
+/** Used when the cue chosen by the match was deleted. */
+const fallbackCue = (cues) => cues.find((cue) => !isBlindOnly(cue)) ?? cues[0] ?? null;
 
 function matchTracks(match) {
   return roundIds(match).map((id) => match.rounds[id]).flatMap((round) => [
@@ -599,13 +619,28 @@ function matchTracks(match) {
   ]);
 }
 
+/** The match with every track replaced by `change(track)`. */
+function mapTracks(match, change) {
+  const rounds = Object.entries(match.rounds).map(([id, round]) => [id, {
+    ...round,
+    ...(round.tracks && { tracks: round.tracks.map(change) }),
+    ...(round.challenges && {
+      challenges: round.challenges.map((item) => ({ ...item, song_a: change(item.song_a), song_b: change(item.song_b) })),
+    }),
+    ...(round.sets && { sets: round.sets.map((set) => set.map(change)) }),
+  }]);
+  return { ...match, rounds: Object.fromEntries(rounds) };
+}
+
 /** Edits not yet contained in the match; those of songs outside it are kept. */
 function pendingEdits(edits, match) {
   const tracks = new Map(matchTracks(match).map((track) => [track.song_id, track]));
   const pending = {};
   for (const [songId, cues] of Object.entries(edits)) {
+    const track = tracks.get(songId);
     const left = Object.entries(cues).filter(([cueId, edit]) => {
-      const cue = tracks.get(songId)?.cues.find((item) => item.id === cueId);
+      const cue = track?.cues.find((item) => item.id === cueId);
+      if (edit.deleted) return !track || Boolean(cue);
       return !cue || EDITABLE.some((field) => cueValue(cue, field) !== cueValue(edit, field));
     });
     if (left.length > 0) pending[songId] = Object.fromEntries(left);
@@ -613,15 +648,16 @@ function pendingEdits(edits, match) {
   return pending;
 }
 
-/** Cues of the song in the player, calibrations included. */
+/** Cues of the song in the player, edits included. */
 export function currentCues(state) {
   const track = currentTrack(state);
-  return track?.cues.map((cue) => ({ ...cue, ...state.cueEdits[track.song_id]?.[cue.id] })) ?? [];
+  return track ? mergeCues(track.cues, state.cueEdits[track.song_id]) : [];
 }
 
 export function currentCue(state) {
   const id = state.cueId ?? currentTrack(state)?.cue_id;
-  return currentCues(state).find((cue) => cue.id === id) ?? null;
+  const cues = currentCues(state);
+  return cues.find((cue) => cue.id === id) ?? fallbackCue(cues);
 }
 
 export function setCue(state, cueId) {
@@ -629,49 +665,115 @@ export function setCue(state, cueId) {
   return { ...state, cueId };
 }
 
-/**
- * Changes `start_at`, `pause_at` or `calibrated` of the active cue.
- * New times must be checked by ear again, so they clear `calibrated`.
- */
-export function editCue(state, change) {
-  const cue = currentCue(state);
-  if (!cue) return state;
-  const next = { start_at: cue.start_at ?? 0, pause_at: cue.pause_at ?? null, calibrated: false, ...change };
-  for (const field of ['start_at', 'pause_at']) {
-    // Tenths, like the clock on screen.
-    if (next[field] !== null) next[field] = Math.max(0, Math.round(next[field] * 10) / 10);
-  }
-  if (next.pause_at !== null && next.pause_at <= next.start_at) {
-    throw new Error("Lo stop deve venire dopo l'inizio");
-  }
-  const { song_id: songId, cues } = currentTrack(state);
-  // The rest makes the exported patch valid even for a cue missing from the archive.
-  const { label, rounds } = cues.find((item) => item.id === cue.id);
-  // apply_cues.py refuses the whole patch otherwise.
-  if (next.pause_at === null && rounds?.includes('blind_verse')) {
-    throw new Error('Nella Strofa cieca lo stop è obbligatorio');
-  }
-  const edit = { ...next, label, rounds };
-  const songEdits = { ...state.cueEdits[songId], [cue.id]: edit };
-  return { ...state, cueEdits: { ...state.cueEdits, [songId]: songEdits } };
+/** Tenths, like the clock on screen. */
+const toTenths = (seconds) => Math.max(0, Math.round(seconds * 10) / 10);
+
+function putEdit(state, songId, cueId, edit) {
+  return { ...state, cueEdits: { ...state.cueEdits, [songId]: { ...state.cueEdits[songId], [cueId]: edit } } };
 }
 
-/** Drops the calibration of the active cue and goes back to the values of the match. */
-export function revertCue(state) {
-  const songId = currentTrack(state)?.song_id;
-  const cueId = currentCue(state)?.id;
-  if (!state.cueEdits[songId]?.[cueId]) return state;
-  const { [cueId]: _dropped, ...rest } = state.cueEdits[songId];
+function dropEdit(state, songId, cueId) {
+  const { [cueId]: _dropped, ...rest } = state.cueEdits[songId] ?? {};
   const { [songId]: _song, ...others } = state.cueEdits;
   return { ...state, cueEdits: Object.keys(rest).length > 0 ? { ...others, [songId]: rest } : others };
 }
 
-export const isCueEdited = (state) => Boolean(
-  state.cueEdits[currentTrack(state)?.song_id]?.[currentCue(state)?.id],
+/**
+ * Changes `start_at`, `pause_at`, `label` or `calibrated` of the active cue.
+ * The DJ sets the times by ear, so a new time also makes the cue calibrated.
+ */
+export function editCue(state, change) {
+  const cue = currentCue(state);
+  if (!cue) return state;
+  const timed = 'start_at' in change || 'pause_at' in change;
+  const next = {
+    start_at: cue.start_at ?? 0, pause_at: cue.pause_at ?? null, calibrated: timed || Boolean(cue.calibrated), ...change,
+  };
+  for (const field of ['start_at', 'pause_at']) {
+    if (next[field] !== null) next[field] = toTenths(next[field]);
+  }
+  if (next.pause_at !== null && next.pause_at <= next.start_at) {
+    throw new Error("La fine deve venire dopo l'inizio");
+  }
+  // apply_cues.py refuses the whole patch otherwise.
+  if (next.pause_at === null && cue.blind_verse) {
+    throw new Error('Con un testo da cantare la fine è obbligatoria');
+  }
+  // Name and rounds make the patch valid even for a cue missing from the archive.
+  const label = change.label?.trim().slice(0, MAX_CUE_LABEL_LENGTH) || cue.label;
+  return putEdit(state, currentTrack(state).song_id, cue.id, { ...next, label, rounds: cue.rounds });
+}
+
+/** Adds a cue to the song in the player and makes it active. In the blind verse it is only for that round. */
+export function addCue(state, id, startAt) {
+  const track = currentTrack(state);
+  if (!track) return state;
+  const labels = currentCues(state).map((cue) => cue.label);
+  let number = labels.length + 1;
+  while (labels.includes(`Tranche ${number}`)) number += 1;
+  return putEdit({ ...state, cueId: id }, track.song_id, id, {
+    start_at: toTenths(startAt),
+    pause_at: null,
+    calibrated: true,
+    label: `Tranche ${number}`,
+    rounds: [state.round === 'blind_verse' ? 'blind_verse' : 'any'],
+  });
+}
+
+/** The song must keep a cue that every round can play. */
+export function canRemoveCue(state) {
+  const cue = currentCue(state);
+  const others = currentCues(state).filter((other) => other.id !== cue?.id);
+  return others.length > 0 && (isBlindOnly(cue) || others.some((other) => !isBlindOnly(other)));
+}
+
+/** False for a cue just added: nobody knows it but this console. */
+export const isCueInMatch = (state) => Boolean(
+  currentTrack(state)?.cues.some((cue) => cue.id === currentCue(state)?.id),
 );
+
+export function removeCue(state) {
+  if (!canRemoveCue(state)) return state;
+  const { song_id: songId } = currentTrack(state);
+  const { id } = currentCue(state);
+  const next = isCueInMatch(state) ? putEdit(state, songId, id, { deleted: true }) : dropEdit(state, songId, id);
+  return { ...next, cueId: null };
+}
+
+/** True when the cue, the active one by default, has changes to save. */
+export const isCueEdited = (state, cue = currentCue(state)) => Boolean(
+  state.cueEdits[currentTrack(state)?.song_id]?.[cue?.id],
+);
+
+/** A cue just added has nothing to go back to: it can only be removed. */
+export const canRevertCue = (state) => isCueEdited(state) && isCueInMatch(state);
+
+/** Drops the edits of the active cue and goes back to the values of the match. */
+export function revertCue(state) {
+  return canRevertCue(state) ? dropEdit(state, currentTrack(state).song_id, currentCue(state).id) : state;
+}
 
 export const countEdits = (state) => Object.values(state.cueEdits)
   .reduce((sum, cues) => sum + Object.keys(cues).length, 0);
+
+/**
+ * After a save the edits belong to the match too, as if it had been created now.
+ * `saved` are the `cueEdits` that were sent: those changed meanwhile stay pending.
+ */
+export function applySavedCues(state, saved) {
+  const pending = {};
+  for (const [songId, cues] of Object.entries(state.cueEdits)) {
+    const left = Object.entries(cues).filter(([cueId, edit]) => edit !== saved[songId]?.[cueId]);
+    if (left.length > 0) pending[songId] = Object.fromEntries(left);
+  }
+  const update = (track) => {
+    if (!saved[track.song_id]) return track;
+    const cues = mergeCues(track.cues, saved[track.song_id]);
+    const kept = cues.some((cue) => cue.id === track.cue_id);
+    return { ...track, cues, cue_id: kept ? track.cue_id : fallbackCue(cues).id };
+  };
+  return { ...state, cueEdits: pending, match: state.match && mapTracks(state.match, update) };
+}
 
 /** True when an edit changes a cue already calibrated: apply_cues.py skips those without --force. */
 export const editsNeedForce = (state) => state.match !== null && matchTracks(state.match)

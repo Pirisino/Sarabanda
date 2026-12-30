@@ -525,6 +525,11 @@ input[type="text"] {
   border-radius: var(--radius-pill);
 }
 
+.dj-badge.blind {
+  color: var(--accent-cyan);
+  border-color: color-mix(in srgb, var(--accent-cyan) 50%, transparent);
+}
+
 /* ---------- Calibration ---------- */
 
 .dj-calibration {
@@ -557,6 +562,27 @@ input[type="text"] {
   align-items: center;
   gap: 0.4rem;
   margin-bottom: 0.4rem;
+}
+
+.dj-cal-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.dj-cal-name input {
+  width: 16rem;
+  padding: 0.3rem 0.5rem;
+}
+
+.dj-cal-note {
+  margin: 0 0 0.5rem;
+  color: var(--text-secondary);
+}
+
+.dj-cal-note:empty {
+  display: none;
 }
 
 .dj-cal-actions {

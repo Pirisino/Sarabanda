@@ -52,7 +52,7 @@ data/songs.json ──▶ generate_match.py ──▶ matches/*.json ──▶ d
 | `generate_match.py` | Crea una partita da riga di comando, scegliendo data, modalità, temi o seme |
 | `validate_data.py` | Controlla l'archivio |
 | `measure_silence.py` | Misura il silenzio iniziale dei brani nuovi. Richiede ffmpeg |
-| `apply_cues.py` | Porta nell'archivio i tagli calibrati dalla console |
+| `apply_cues.py` | Porta nell'archivio le tranche esportate dalla console, se non si possono salvare da lì |
 
 Le opzioni di ogni script sono in `--help`.
 
@@ -64,12 +64,12 @@ Le opzioni di ogni script sono in `--help`.
    - `chart`: anno e posizione nella Top 100 annuale di [Hit Parade Italia](https://www.hitparadeitalia.it), oppure `null`.
    - `tags`: servono ai temi della partita semplice, definiti in `themes`. `strumentale` esclude il brano dalla Strofa cieca.
    - `fast_intro`: `true` se si riconosce dai primi secondi. Solo questi brani entrano nel 7x30 e nell'Asta musicale.
-   - `cues`: i punti di partenza. Con `[]` il brano parte dall'inizio.
+   - `cues`: le tranche, con inizio e fine. Con `[]` il brano parte dall'inizio.
 3. Esegui `python scripts/measure_silence.py` e poi `python scripts/validate_data.py`.
 
 ## Calibrare un brano
 
-Nella console apri **Calibra** sotto il player, correggi inizio e stop, poi premi **Esporta modifiche** e salva `cues_patch.json` in `data/`. Esegui `python scripts/apply_cues.py` e crea una nuova partita: quelle già create conservano i tempi vecchi.
+Nella console apri **Tranche: inizio e fine** sotto il player, segna i punti e premi **Salva**: la console scrive in `data/songs.json` e aggiorna la partita aperta. I file delle partite già create conservano i tempi vecchi. I passaggi sono nel manuale.
 
 ## Test
 

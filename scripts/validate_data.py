@@ -45,11 +45,11 @@ def cue_errors(cue: Json) -> list[str]:
     unknown = [r for r in rounds if r not in (*ROUND_IDS, ANY_ROUND)]
     if unknown:
         errors.append(f"manche sconosciute: {unknown}")
-    if "blind_verse" in rounds:
-        verse = cue.get("blind_verse")
+    verse = cue.get("blind_verse")
+    if verse is not None:
         verse = verse if isinstance(verse, dict) else {}
         if pause is None or not verse.get("stop_after") or not verse.get("next_lyric"):
-            errors.append("la Strofa cieca richiede pause_at, stop_after e next_lyric")
+            errors.append("blind_verse richiede pause_at, stop_after e next_lyric, oppure null")
     return errors
 
 

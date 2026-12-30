@@ -443,14 +443,13 @@ test('the DJ can switch cue; the next track goes back to its own', () => {
 test('calibration changes the active cue, never the match', () => {
   const start = blind();
   const before = JSON.stringify(start.match);
+  assert.equal(game.editCue(start, { label: 'Ritornello' }).cueEdits['SECRET-b0'].verse.calibrated, false);
   let state = game.editCue(start, { pause_at: 19.4499 });
   assert.equal(game.currentCue(state).pause_at, 19.4);
   assert.equal(game.currentCue(state).start_at, 10);
-  state = game.editCue(state, { calibrated: true });
-  assert.equal(game.currentCue(state).calibrated, true);
-  assert.equal(game.editCue(state, { start_at: 11 }).cueEdits['SECRET-b0'].verse.calibrated, false);
+  assert.equal(game.currentCue(state).calibrated, true); // Set by ear.
   assert.equal(JSON.stringify(state.match), before);
-  assert.throws(() => game.editCue(state, { start_at: 19.4 }), /Lo stop deve venire dopo/);
+  assert.throws(() => game.editCue(state, { start_at: 19.4 }), /La fine deve venire dopo/);
   assert.equal(game.editCue(state, { start_at: -3 }).cueEdits['SECRET-b0'].verse.start_at, 0);
   assert.equal(game.countEdits(state), 1);
   state = game.revertCue(state);
@@ -480,11 +479,71 @@ test('calibration survives reset and reload, until a match contains it', () => {
   assert.equal(game.countEdits(game.loadMatch(state, applied)), 0);
 });
 
-test('a blind verse cannot lose its stop, other cues can', () => {
+test('a verse with lyrics cannot lose its end, other cues can', () => {
   const state = blind();
-  assert.throws(() => game.editCue(state, { pause_at: null }), /obbligatorio/);
+  assert.throws(() => game.editCue(state, { pause_at: null }), /obbligatoria/);
   const intro = game.editCue(game.setCue(state, 'intro'), { pause_at: 5 });
   assert.equal(game.currentCue(game.editCue(intro, { pause_at: null })).pause_at, null);
+});
+
+test('a new cue is added to the song and can be edited, removed and exported', () => {
+  let state = game.addCue(blind(), 'new', 42.26);
+  assert.equal(game.currentCues(state).length, 3);
+  assert.equal(game.currentCue(state).id, 'new');
+  assert.equal(game.canRevertCue(state), false);
+  state = game.editCue(state, { pause_at: 50 });
+  state = game.editCue(state, { label: `  ${'x'.repeat(60)}` });
+  assert.deepEqual(game.cuesPatch(state).patches[0].cues, [{
+    id: 'new', start_at: 42.3, pause_at: 50, calibrated: true, label: 'x'.repeat(40), rounds: ['blind_verse'],
+  }]);
+  assert.equal(game.currentCue(game.editCue(state, { label: ' ' })).label, 'x'.repeat(40));
+  assert.equal(game.currentCue(game.editCue(state, { pause_at: null })).pause_at, null);
+
+  const removed = game.removeCue(state);
+  assert.deepEqual(removed.cueEdits, {});
+  assert.equal(game.currentCue(removed).id, 'verse');
+});
+
+test('outside the blind verse a new cue is for every round; names do not repeat', () => {
+  const state = game.addCue(game.addCue(enter('warmup'), 'one', 5), 'two', 9);
+  assert.deepEqual(game.currentCues(state).map((cue) => cue.label), [undefined, 'Tranche 2', 'Tranche 3']);
+  assert.deepEqual(game.currentCue(state).rounds, ['any']);
+  assert.doesNotMatch(publicText(state), /Tranche/);
+  assert.equal(game.addCue(game.createState(), 'x', 1).cueEdits.x, undefined);
+});
+
+test('a song keeps a cue that every round can play', () => {
+  const state = game.setCue(blind(), 'intro');
+  assert.equal(game.canRemoveCue(state), false);
+  assert.equal(game.removeCue(state), state);
+  assert.equal(game.canRemoveCue(enter('warmup')), false);
+
+  const removed = game.removeCue(blind());
+  assert.deepEqual(game.currentCues(removed).map((cue) => cue.id), ['intro']);
+  assert.equal(game.currentCue(removed).id, 'intro');
+  assert.deepEqual(game.cuesPatch(removed).patches[0].cues, [{ id: 'verse', deleted: true }]);
+  // Pending until a match without that cue is loaded.
+  assert.equal(game.countEdits(game.loadMatch(removed, cueMatch())), 1);
+  const applied = cueMatch();
+  Object.assign(applied.rounds.blind_verse.tracks[0], { cue_id: 'intro' }).cues.pop();
+  assert.equal(game.countEdits(game.loadMatch(removed, applied)), 0);
+});
+
+test('saved cues enter the match; edits made meanwhile stay pending', () => {
+  const sent = game.addCue(game.editCue(blind(), { pause_at: 19 }), 'new', 30);
+  const later = game.editCue(sent, { pause_at: 40 });
+  const saved = game.applySavedCues(later, sent.cueEdits);
+  const [song] = saved.match.rounds.blind_verse.tracks;
+  assert.deepEqual(song.cues.map(({ id, pause_at: end }) => [id, end]), [['intro', null], ['verse', 19], ['new', null]]);
+  assert.equal(game.countEdits(saved), 1);
+  assert.equal(game.currentCue(saved).pause_at, 40);
+  assert.equal(game.applySavedCues(sent, sent.cueEdits).match.rounds.warmup.tracks[0], sent.match.rounds.warmup.tracks[0]);
+
+  const removed = game.removeCue(blind());
+  const without = game.applySavedCues(removed, removed.cueEdits);
+  assert.equal(without.match.rounds.blind_verse.tracks[0].cue_id, 'intro');
+  assert.equal(game.countEdits(without), 0);
+  assert.notEqual(game.restoreState(JSON.parse(JSON.stringify(without))), null);
 });
 
 test('the export asks for --force only to change a calibrated cue', () => {
@@ -564,9 +623,10 @@ test('auction: the music stops after the seconds of the bid, until the reveal', 
   assert.equal(game.setBid(revealed, { seconds: 1 }), revealed);
 });
 
-test('elsewhere the music stops at the cut of the cue, never in the blind verse', () => {
+test('elsewhere the music stops at the end of the cue, never in the blind verse and in the 7x30', () => {
   assert.equal(game.stopAt(enter('warmup')), 2);
   assert.equal(game.stopAt(enter('blind_verse')), null);
+  assert.equal(game.stopAt(enter('7x30')), null);
   assert.equal(game.stopAt(loaded()), null);
 });
 
