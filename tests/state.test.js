@@ -20,7 +20,7 @@ const tracks = (prefix, count) => Array.from({ length: count }, (_, i) => track(
 
 function match() {
   return {
-    schema_version: '1.1',
+    schema_version: '1.2',
     id: 'match_test',
     genres: { rock: { label: 'Rock', color: '#EF4444' }, pop: { label: 'Pop', color: '#06B6D4' } },
     rounds: {
@@ -36,32 +36,61 @@ function match() {
           song_b: track(`hb${i}`, { peak: 5 }),
         })),
       },
-      cross_genre: { pools: { rock: tracks('r', 2), pop: tracks('p', 2) } },
-      '7x30': { tracks: tracks('s', 2) },
+      auction: { tracks: tracks('a', 3) },
+      '7x30': { sets: [tracks('x', 3), tracks('y', 3)] },
       tiebreak: { tracks: tracks('t', 3) },
     },
   };
 }
+const simpleMatch = () => ({
+  ...match(), mode: 'simple', rounds: { guess: { tracks: tracks('g', 4) }, tiebreak: { tracks: tracks('t', 3) } },
+});
 const loaded = () => game.loadMatch(game.createState(), match());
+/** Opens a round and takes its rules off the TV; in the 7x30 the first team is ready to play. */
 const enter = (round) => {
-  const state = game.setRound(loaded(), round);
-  return round === 'cross_genre' ? game.drawGenre(state, 'rock') : state;
+  const state = game.setRound(round === 'guess' ? game.loadMatch(game.createState(), simpleMatch()) : loaded(), round);
+  return round === '7x30' ? game.startRun(state, 't1') : game.startRound(state);
 };
 const publicText = (state) => JSON.stringify(game.toPublicState(state));
 
+const REVEALED = game.ROUNDS.map(({ id }) => id).filter((id) => id !== '7x30');
+
 for (const { id } of game.ROUNDS) {
   test(`${id}: nothing secret reaches the TV before the reveal`, () => {
-    const text = publicText(enter(id));
-    assert.doesNotMatch(text, /SECRET/);
-    assert.doesNotMatch(text, /1987|1995|winner|peak/);
+    for (const state of [game.setRound(enter(id), id), enter(id)]) {
+      const text = publicText(state);
+      assert.doesNotMatch(text, /SECRET/);
+      assert.doesNotMatch(text, /1995|winner|peak/);
+      // In the auction the year is a clue, but only once the rules are gone.
+      if (id !== 'auction' || state.intro) assert.doesNotMatch(text, /1987/);
+    }
   });
 
+  test(`${id}: the rules open the round and leave when it starts`, () => {
+    const state = game.setRound(id === 'guess' ? game.loadMatch(game.createState(), simpleMatch()) : loaded(), id);
+    assert.equal(game.toPublicState(state).intro, true);
+    assert.equal(game.canReveal(state), false);
+    assert.equal(game.revealNext(state), state);
+    assert.equal(game.toPublicState(game.startRound(state)).intro, false);
+    assert.equal(game.startRound(game.startRound(state)).intro, false);
+    const { rules, prizes, points } = game.roundMeta(id);
+    assert.equal(rules.length, 3);
+    assert.ok(prizes.length > 0 && points);
+    for (const line of [...rules, ...prizes]) assert.ok(line.length <= 72, line);
+    if (id === '7x30') return;
+    assert.equal(game.setAudioPlaying(state, true).intro, false);
+    assert.equal(game.toggleTimer(state, 0).intro, false);
+    assert.equal(game.moveTrack(state, 1).intro, false);
+  });
+}
+
+for (const id of REVEALED) {
   test(`${id}: a reveal never exposes ids, files, cues, lyrics or other tracks`, () => {
     let state = enter(id);
     while (game.canReveal(state)) {
       state = game.revealNext(state);
       const text = publicText(state);
-      assert.doesNotMatch(text, /SECRET-|lyric|local_file|1987/);
+      assert.doesNotMatch(text, /SECRET-|lyric|local_file/);
       const titles = new Set(text.match(/SECRET title \w+/g));
       assert.equal(titles.size, id === 'hit_parade' ? 2 : 1);
     }
@@ -71,29 +100,57 @@ for (const { id } of game.ROUNDS) {
 
   test(`${id}: leaving a revealed track hides the answer again`, () => {
     const revealed = game.revealNext(enter(id));
-    const next = id === 'cross_genre' ? game.drawGenre(revealed, 'pop') : game.moveTrack(revealed, 1);
+    const next = game.moveTrack(revealed, 1);
     assert.notEqual(next, revealed);
     assert.doesNotMatch(publicText(next), /SECRET/);
-    const elsewhere = game.setRound(revealed, id === 'warmup' ? 'tiebreak' : 'warmup');
+    const elsewhere = game.setRound(revealed, id === 'tiebreak' ? 'warmup' : 'tiebreak');
     assert.doesNotMatch(publicText(elsewhere), /SECRET/);
+  });
+
+  test(`${id}: the reveal carries the year of the song, or of the chart in hit_parade`, () => {
+    let state = game.revealNext(enter(id));
+    if (id === 'hit_parade') {
+      for (const secret of [/1987|1995/, /1987|1995/, /1987/]) {
+        assert.doesNotMatch(publicText(state), secret);
+        state = game.revealNext(state);
+      }
+    }
+    assert.equal(game.toPublicState(state).reveal.year, id === 'hit_parade' ? 1995 : 1987);
   });
 }
 
-test('hit_parade: winner first, year only at the second step', () => {
-  const first = game.revealNext(enter('hit_parade'));
-  assert.equal(game.toPublicState(first).reveal.winner, 'a');
-  assert.doesNotMatch(publicText(first), /1995/);
-  assert.equal(game.toPublicState(game.revealNext(first)).reveal.year, 1995);
+test('hit_parade: songs, then ranking, then year', () => {
+  const songs = game.revealNext(enter('hit_parade'));
+  assert.deepEqual(game.toPublicState(songs).reveal, {
+    a: { title: 'SECRET title ha0', artist: 'SECRET artist ha0' },
+    b: { title: 'SECRET title hb0', artist: 'SECRET artist hb0' },
+  });
+  assert.doesNotMatch(publicText(songs), /winner|peak|chart|1995/);
+  const ranking = game.revealNext(songs);
+  const { winner, a, b, year } = game.toPublicState(ranking).reveal;
+  assert.deepEqual([winner, a.peak, b.peak, year], ['a', 1, 5, undefined]);
+  const all = game.revealNext(ranking);
+  assert.equal(game.toPublicState(all).reveal.year, 1995);
+  assert.equal(game.canReveal(all), false);
+});
+
+test('hit_parade: the time to write can start after the songs are shown', () => {
+  const state = game.toggleTimer(game.revealNext(enter('hit_parade')), 0);
+  assert.equal(state.timer.running, true);
+  assert.equal(state.revealStep, 1);
+  assert.deepEqual(game.revealNext(state).timer, { total: 30, remaining: 30, endsAt: null, running: false });
+  const elsewhere = game.toggleTimer(enter('warmup'), 0);
+  assert.equal(game.revealNext(elsewhere).timer, elsewhere.timer);
 });
 
 test('public state lists exactly the agreed fields', () => {
   assert.deepEqual(Object.keys(game.toPublicState({ ...loaded(), extra: 'x' })).sort(), [
-    'audioPlaying', 'banner', 'final', 'genres', 'reveal', 'revealStep', 'round', 'selectedGenre', 'side',
-    'teams', 'timer', 'trackIndex', 'trackTotal',
+    'auction', 'audioPlaying', 'banner', 'countdown', 'final', 'intro', 'lobby', 'reveal', 'revealStep', 'round', 'rush', 'side',
+    'teams', 'themes', 'timer', 'trackIndex', 'trackTotal',
   ]);
 });
 
-test('before a match or a round the TV gets only the teams', () => {
+test('before a match or a round the TV gets only teams and programme', () => {
   for (const state of [game.createState(), loaded()]) {
     const shown = game.toPublicState(state);
     assert.equal(shown.round, null);
@@ -101,6 +158,67 @@ test('before a match or a round the TV gets only the teams', () => {
     assert.equal(shown.teams.length, 4);
     assert.equal(game.canReveal(state), false);
   }
+});
+
+test('the lobby announces rounds, themes and chart, never the songs', () => {
+  const full = ['warmup', 'blind_verse', 'hit_parade', 'auction', '7x30'];
+  assert.deepEqual(game.toPublicState(game.createState()).lobby, { rounds: full, themes: [], chart: null, ready: [] });
+  assert.deepEqual(game.toPublicState(loaded()).lobby, { rounds: full, themes: [], chart: 'SECRET chart', ready: [] });
+  assert.doesNotMatch(publicText(loaded()), /SECRET-|SECRET (title|artist)|1987|1995/);
+  const simple = game.loadMatch(game.createState(), { ...simpleMatch(), themes: ['Rock'] });
+  assert.deepEqual(game.toPublicState(simple).lobby, { rounds: ['guess'], themes: ['Rock'], chart: null, ready: [] });
+  assert.equal(game.toPublicState(enter('warmup')).lobby, null);
+  for (const { id, summary } of game.ROUNDS) assert.ok(summary, id);
+});
+
+test('teams say they are ready in the lobby, and only there', () => {
+  let state = game.toggleReady(game.toggleReady(loaded(), 't2'), 't1');
+  assert.deepEqual(game.toPublicState(state).lobby.ready, ['t2', 't1']);
+  state = game.toggleReady(state, 't2');
+  assert.deepEqual(state.ready, ['t1']);
+  assert.equal(game.toggleReady(state, 'nobody'), state);
+  const playing = game.setRound(state, 'warmup');
+  assert.equal(game.toggleReady(playing, 't2'), playing);
+  assert.deepEqual(game.resetGame(playing).ready, [], 'a new game asks again');
+  assert.deepEqual(game.setTeams(state, state.teams.slice(1)).ready, [], 'a removed team is not ready');
+});
+
+test('the countdown opens the first round when it is over', () => {
+  const NOW = 1_000_000;
+  for (const [state, first] of [[loaded(), 'warmup'], [game.loadMatch(game.createState(), simpleMatch()), 'guess']]) {
+    const counting = game.toggleCountdown(state, NOW);
+    assert.equal(game.toPublicState(counting).countdown, NOW + 3000);
+    assert.equal(game.countdownLeft(counting, NOW + 1000), 2);
+    assert.equal(game.expireCountdown(counting, NOW + 2999), counting);
+    const opened = game.expireCountdown(counting, NOW + 3000);
+    assert.equal(opened.round, first);
+    assert.equal(opened.intro, true);
+    assert.equal(opened.countdown, null);
+  }
+});
+
+test('the countdown stops by hand, and with anything that leaves the lobby', () => {
+  const counting = game.toggleCountdown(loaded(), 0);
+  for (const state of [
+    game.toggleCountdown(counting, 1000),
+    game.setRound(counting, 'auction'),
+    game.setFinal(counting, true),
+    game.resetGame(counting),
+    game.loadMatch(counting, match()),
+    game.restoreState(counting),
+  ]) {
+    assert.equal(state.countdown, null);
+    assert.equal(game.expireCountdown(state, 9999), state);
+  }
+});
+
+test('no countdown without a match or during the game', () => {
+  for (const state of [game.createState(), enter('warmup'), game.setFinal(loaded(), true)]) {
+    assert.equal(game.canCountDown(state), false);
+    assert.equal(game.toggleCountdown(state, 0), state);
+  }
+  assert.equal(game.countdownLeft(null, 0), null);
+  assert.equal(game.countdownLeft({}, 0), null, 'a state saved by an older version');
 });
 
 test('scores never go below zero and undo is exact', () => {
@@ -169,19 +287,6 @@ test('each round remembers its position', () => {
   assert.equal(game.trackIndex(state), 1);
 });
 
-test('cross_genre draws without repeats until the pool is empty', () => {
-  let state = game.setRound(loaded(), 'cross_genre');
-  assert.equal(game.currentItem(state), null);
-  assert.equal(game.canReveal(state), false);
-  state = game.drawGenre(state, 'rock');
-  const first = game.currentItem(state).song_id;
-  state = game.drawGenre(game.clearGenre(state), 'rock');
-  assert.notEqual(game.currentItem(state).song_id, first);
-  assert.equal(game.drawGenre(state, 'rock'), state);
-  const rock = game.toPublicState(state).genres.find((genre) => genre.id === 'rock');
-  assert.equal(rock.left, 0);
-});
-
 test('timer counts from endsAt, pauses, expires and restarts', () => {
   let state = game.toggleTimer(game.setTimer(game.createState(), 60), 1_000);
   assert.equal(game.timerRemaining(state.timer, 11_000), 50);
@@ -239,7 +344,7 @@ test('broken matches are refused with a readable reason', () => {
   assert.match(game.matchErrors({ ...match(), schema_version: '9' })[0], /non supportata/);
   const empty = match();
   empty.rounds.warmup.tracks = [];
-  assert.match(game.matchErrors(empty)[0], /Riscaldamento: nessun brano/);
+  assert.match(game.matchErrors(empty)[0], /Indovina la Canzone: nessun brano/);
   const badCue = match();
   badCue.rounds.tiebreak.tracks[1].cue_id = 'nope';
   assert.match(game.matchErrors(badCue)[0], /Spareggio, n. 2: la cue "nope"/);
@@ -251,7 +356,8 @@ test('broken matches are refused with a readable reason', () => {
 test('hit_parade: without a verified ranking there is no winner and no source', () => {
   const data = match();
   Object.assign(data.rounds.hit_parade.challenges[0], { winner: null, chart: 'da verificare' });
-  const state = game.revealNext(game.setRound(game.loadMatch(game.createState(), data), 'hit_parade'));
+  const start = game.startRound(game.setRound(game.loadMatch(game.createState(), data), 'hit_parade'));
+  const state = game.revealNext(game.revealNext(start));
   const { reveal } = game.toPublicState(state);
   assert.equal(reveal.winner, null);
   assert.equal(reveal.chart, null);
@@ -277,28 +383,17 @@ test('hit_parade: the side picks the song, the next challenge starts from A', ()
 });
 
 test('rounds with a time limit prepare the timer, a used one is left alone', () => {
-  assert.equal(enter('7x30').timer.total, 60);
+  assert.equal(enter('7x30').timer.total, 30);
   assert.equal(enter('hit_parade').timer.total, 30);
-  const running = game.toggleTimer(enter('7x30'), 0);
-  assert.equal(game.setRound(game.setRound(running, 'warmup'), '7x30').timer, running.timer);
+  const running = game.toggleTimer(game.setTimer(enter('warmup'), 60), 0);
+  assert.equal(game.setRound(running, 'hit_parade').timer, running.timer);
   const paused = game.toggleTimer(running, 10_000);
-  assert.equal(game.setRound(game.setRound(paused, 'warmup'), '7x30').timer.remaining, 50);
+  assert.equal(game.setRound(paused, 'hit_parade').timer.remaining, 50);
 });
 
 test('each hit_parade challenge gets a fresh timer', () => {
   const running = game.toggleTimer(enter('hit_parade'), 0);
   assert.deepEqual(game.moveTrack(running, 1).timer, { total: 30, remaining: 30, endsAt: null, running: false });
-});
-
-test('cross_genre: a wrong choice gives the track back until the reveal', () => {
-  const drawn = enter('cross_genre');
-  const undone = game.undoDraw(drawn);
-  assert.equal(undone.selectedGenre, null);
-  assert.equal(game.trackIndex(undone), -1);
-  assert.equal(game.currentItem(game.drawGenre(undone, 'rock')), game.currentItem(drawn));
-  const revealed = game.revealNext(drawn);
-  assert.equal(game.undoDraw(revealed), revealed);
-  assert.equal(game.undoDraw(undone), undone);
 });
 
 test('ranking shares the place between equal scores', () => {
@@ -316,7 +411,7 @@ test('the final ranking closes as soon as the game goes on', () => {
   assert.equal(game.toPublicState(shown).final, true);
   for (const next of [
     game.moveTrack(shown, 1), game.revealNext(shown), game.setRound(shown, 'warmup'),
-    game.setRound(shown, 'tiebreak'), game.resetGame(shown),
+    game.setRound(shown, 'tiebreak'), game.resetGame(shown), game.startRun(game.setFinal(game.setRound(shown, '7x30'), true), 't1'),
   ]) assert.equal(next.final, false);
   assert.equal(game.setRound(shown, 'warmup').round, 'warmup');
 });
@@ -400,16 +495,271 @@ test('the export asks for --force only to change a calibrated cue', () => {
   assert.equal(game.editsNeedForce(game.loadMatch(state, data)), true);
 });
 
-test('cross_genre: a wrong click on another round keeps the drawn track', () => {
-  const drawn = enter('cross_genre');
-  const away = game.setRound(drawn, 'warmup');
-  assert.equal(game.toPublicState(away).selectedGenre, null);
-  assert.equal(game.undoDraw(away), away);
-  assert.equal(game.currentItem(game.setRound(away, 'cross_genre')), game.currentItem(drawn));
-});
-
 test('time left from hit_parade does not enter the 7x30', () => {
   const paused = game.toggleTimer(game.toggleTimer(enter('hit_parade'), 0), 18_000);
   assert.equal(paused.timer.remaining, 12);
-  assert.equal(game.setRound(paused, '7x30').timer.remaining, 60);
+  assert.equal(game.setRound(paused, '7x30').timer.remaining, 30);
+});
+
+test('a simple match has its own rounds only', () => {
+  const ids = (data) => game.matchRounds(data).map((round) => round.id);
+  assert.deepEqual(ids(simpleMatch()), ['guess', 'tiebreak']);
+  assert.deepEqual(ids(match()), ['warmup', 'blind_verse', 'hit_parade', 'auction', '7x30', 'tiebreak']);
+  assert.deepEqual(ids(null), ids(match()));
+
+  const state = game.loadMatch(game.createState(), simpleMatch());
+  assert.equal(game.setRound(state, 'hit_parade'), state);
+  assert.equal(game.setRound(loaded(), 'guess').round, null);
+  assert.equal(game.trackTotal(game.setRound(state, 'guess')), 4);
+  assert.ok(game.restoreState(JSON.parse(JSON.stringify(game.setRound(state, 'guess')))));
+});
+
+test('a match must contain every round of its mode', () => {
+  assert.deepEqual(game.matchErrors({ ...match(), mode: 'full' }), []);
+  assert.ok(game.matchErrors({ ...simpleMatch(), mode: 'full' }).length > 0);
+  assert.ok(game.matchErrors({ ...match(), mode: 'simple' }).length > 0);
+  assert.match(game.matchErrors({ ...match(), mode: 'other' })[0], /Modalità/);
+});
+
+/* ---------- Rules page, auction, 7x30 ---------- */
+
+test('a click on the active round shows its rules again, unless something is playing', () => {
+  const quiet = enter('warmup');
+  assert.equal(game.setRound(quiet, 'warmup').intro, true);
+  assert.equal(game.trackIndex(game.setRound(game.moveTrack(quiet, 1), 'warmup')), 1);
+  assert.equal(game.setRound(game.setAudioPlaying(quiet, true), 'warmup').intro, false);
+  assert.equal(game.setRound(game.toggleTimer(quiet, 0), 'warmup').intro, false);
+});
+
+test('the TV gets the labels of the chosen themes', () => {
+  const themed = game.loadMatch(game.createState(), { ...simpleMatch(), themes: ['Rock', "Anni '80"] });
+  assert.deepEqual(game.toPublicState(game.setRound(themed, 'guess')).themes, ['Rock', "Anni '80"]);
+  assert.deepEqual(game.toPublicState(enter('guess')).themes, []);
+});
+
+test('auction: genre and year are the only clues, the bid is public', () => {
+  let state = enter('auction');
+  assert.deepEqual(game.toPublicState(state).auction, {
+    genre: { id: 'rock', label: 'Rock', color: '#EF4444' }, year: 1987, bid: { teamId: null, seconds: null },
+  });
+  assert.equal(game.isBidReady(state), false);
+  state = game.setBid(game.setBid(state, { teamId: 't2' }), { seconds: 4 });
+  assert.equal(game.isBidReady(state), true);
+  assert.deepEqual(game.toPublicState(state).auction.bid, { teamId: 't2', seconds: 4 });
+  assert.doesNotMatch(publicText(state), /SECRET/);
+  for (const other of [game.moveTrack(state, 1), game.setRound(game.setRound(state, 'warmup'), 'auction')]) {
+    assert.deepEqual(other.bid, { teamId: null, seconds: null });
+  }
+  assert.equal(game.toPublicState(enter('warmup')).auction, null);
+  assert.equal(game.setBid(enter('warmup'), { seconds: 1 }).bid.seconds, null);
+});
+
+test('auction: the music stops after the seconds of the bid, until the reveal', () => {
+  let state = enter('auction');
+  assert.equal(game.stopAt(state), null);
+  state = game.setBid(state, { teamId: 't1', seconds: 5 });
+  assert.equal(game.stopAt(state), 6); // The cue starts at 1.
+  const revealed = game.revealNext(state);
+  assert.equal(game.stopAt(revealed), null);
+  assert.equal(game.setBid(revealed, { seconds: 1 }), revealed);
+});
+
+test('elsewhere the music stops at the cut of the cue, never in the blind verse', () => {
+  assert.equal(game.stopAt(enter('warmup')), 2);
+  assert.equal(game.stopAt(enter('blind_verse')), null);
+  assert.equal(game.stopAt(loaded()), null);
+});
+
+test('auction: a removed team loses its bid, not its seconds', () => {
+  const state = game.setBid(enter('auction'), { teamId: 't4', seconds: 3 });
+  assert.deepEqual(game.setTeams(state, state.teams.slice(0, 2)).bid, { teamId: null, seconds: 3 });
+});
+
+const rushing = () => game.toggleTimer(enter('7x30'), 0);
+
+test('7x30: right answers score by themselves, passes do not, the last song ends the run', () => {
+  let state = rushing();
+  state = game.answerRun(state, true, 5_000);
+  assert.equal(game.currentTrack(state).song_id, 'SECRET-x1');
+  assert.equal(state.timer.running, true);
+  state = game.answerRun(state, false, 9_000);
+  assert.equal(game.activeRun(state).index, 2);
+  state = game.answerRun(state, true, 12_000);
+  assert.equal(game.activeRun(state), null);
+  assert.deepEqual(game.currentRun(state).results, [true, false, true]);
+  assert.equal(state.teams[0].score, 2);
+  assert.equal(state.timer.running, false);
+  assert.equal(state.timer.remaining, 18);
+  assert.equal(game.answerRun(state, true, 13_000), state);
+});
+
+test('7x30: nothing counts before the clock starts', () => {
+  const ready = enter('7x30');
+  assert.equal(game.answerRun(ready, true, 0), ready);
+  const empty = game.setRound(loaded(), '7x30');
+  assert.equal(game.toggleTimer(empty, 0), empty);
+  assert.equal(game.currentItem(empty), null);
+  assert.equal(game.answerRun(empty, true, 0), empty);
+  assert.equal(game.canMove(rushing(), 1), false);
+});
+
+test('7x30: when time runs out one last answer can still count', () => {
+  let state = game.answerRun(rushing(), true, 5_000);
+  state = game.expireTimer(state, 30_000);
+  assert.equal(game.activeRun(state), null);
+  const silent = game.answerRun(state, false, 30_100);
+  assert.deepEqual(game.currentRun(silent).results, [true, false]);
+  assert.equal(silent.teams[0].score, 1);
+  assert.equal(game.answerRun(silent, true, 30_200), silent);
+  state = game.answerRun(state, true, 30_200);
+  assert.deepEqual(game.currentRun(state).results, [true, true]);
+  assert.equal(game.currentTrack(state).song_id, 'SECRET-x1');
+  assert.equal(state.teams[0].score, 2);
+  assert.equal(game.answerRun(state, true, 30_300), state);
+});
+
+test('7x30: the TV sees only the songs already answered, all the heard ones at the end', () => {
+  const songs = (state) => game.toPublicState(state).rush.songs.map((song) => song.title);
+  let state = enter('7x30');
+  assert.deepEqual(songs(state), []);
+  state = game.toggleTimer(state, 0);
+  assert.deepEqual(songs(state), []);
+  state = game.answerRun(state, false, 1_000);
+  assert.deepEqual(songs(state), ['SECRET title x0']);
+  assert.doesNotMatch(publicText(state), /SECRET-|1987|genre"/);
+  state = game.expireTimer(state, 30_000);
+  // The last answer can still score, so its title must not be on the TV yet.
+  assert.deepEqual(songs(state), ['SECRET title x0']);
+  assert.equal(game.toPublicState(state).rush.lastCall, true);
+  assert.equal(game.toPublicState(state).rush.done, false);
+  for (const correct of [true, false]) {
+    const over = game.answerRun(state, correct, 30_100);
+    assert.deepEqual(songs(over), ['SECRET title x0', 'SECRET title x1']);
+    assert.equal(game.toPublicState(over).rush.done, true);
+  }
+  assert.equal(game.toPublicState(enter('warmup')).rush, null);
+});
+
+test('7x30: each team plays once with its own songs, while there are any', () => {
+  let state = game.expireTimer(rushing(), 30_000);
+  assert.equal(game.canStartRun(state, 't1'), false);
+  assert.deepEqual(game.upcomingTracks(state).map((item) => item.song_id), ['SECRET-y0', 'SECRET-y1']);
+  state = game.startRun(state, 't3');
+  assert.equal(game.currentTrack(state).song_id, 'SECRET-y0');
+  assert.deepEqual(state.timer, { total: 30, remaining: 30, endsAt: null, running: false });
+  assert.equal(game.canStartRun(state, 't2'), false, 'one team at a time');
+  assert.equal(game.canStartRun(game.expireTimer(game.toggleTimer(state, 0), 30_000), 't2'), false, 'no songs left');
+});
+
+test('7x30: a wrong team can be changed until the music starts', () => {
+  const ready = enter('7x30');
+  const undone = game.cancelRun(ready);
+  assert.deepEqual(undone.runs, []);
+  assert.equal(undone.intro, true);
+  assert.equal(game.currentTrack(game.startRun(undone, 't2')), game.currentTrack(ready));
+  const running = rushing();
+  assert.equal(game.cancelRun(running), running);
+});
+
+test('7x30: leaving closes a started run and forgets one that was only chosen', () => {
+  const away = game.setRound(game.answerRun(rushing(), true, 1_000), 'warmup');
+  assert.equal(away.timer.running, false);
+  assert.equal(away.timer.remaining, 30);
+  assert.equal(away.runs[0].done, true);
+  assert.equal(away.teams[0].score, 1);
+  const back = game.setRound(away, '7x30');
+  assert.equal(game.canStartRun(back, 't1'), false);
+  assert.equal(game.canStartRun(back, 't2'), true);
+  assert.deepEqual(game.setRound(enter('7x30'), 'warmup').runs, []);
+});
+
+test('7x30: undoing a point also takes back its answer', () => {
+  let state = game.answerRun(rushing(), true, 1_000);
+  state = game.undoScore(game.answerRun(state, false, 2_000));
+  assert.deepEqual(game.currentRun(state).results, [false, false]);
+  assert.equal(state.teams[0].score, 0);
+  assert.equal(state.scoreLog.length, 0);
+});
+
+test('7x30: a reload pauses the run and gives back the time spent away', () => {
+  const state = game.answerRun(rushing(), true, 4_000);
+  const saved = JSON.parse(JSON.stringify({ ...state, savedAt: 10_000 }));
+  const restored = game.restoreState(saved);
+  assert.deepEqual(restored.timer, { total: 30, remaining: 20, endsAt: null, running: false });
+  assert.equal(game.activeRun(restored).index, 1);
+  const elsewhere = game.toggleTimer(enter('warmup'), 0);
+  assert.equal(game.restoreState({ ...elsewhere, savedAt: 1 }).timer.running, true);
+});
+
+test('7x30: a last call never outlives its turn', () => {
+  const expired = game.expireTimer(rushing(), 30_000);
+  const wrong = game.startRun(expired, 't2');
+  const back = game.cancelRun(wrong);
+  assert.equal(game.currentRun(back).teamId, 't1');
+  assert.equal(game.answerRun(back, true, 31_000), back);
+  assert.equal(game.setRound(expired, 'warmup').runs[0].lastCall, false);
+});
+
+test('7x30: a click on the active round does not cover a run with the rules', () => {
+  const running = rushing();
+  const paused = game.toggleTimer(running, 5_000);
+  const expired = game.expireTimer(running, 30_000);
+  for (const state of [running, paused, expired]) assert.equal(game.setRound(state, '7x30').intro, false);
+  assert.equal(game.setRound(enter('7x30'), '7x30').intro, true);
+  assert.equal(game.setRound(game.answerRun(expired, false, 30_100), '7x30').intro, true);
+});
+
+test('7x30: every team gets the same time', () => {
+  for (const state of [enter('7x30'), rushing()]) {
+    assert.equal(game.setTimer(state, 60), state);
+    assert.equal(game.resetTimer(state), state);
+  }
+});
+
+test('7x30: removing the team that plays ends its run', () => {
+  const others = (state) => state.teams.filter(({ id }) => id !== 't1').concat({ id: 't9', name: 'Nove', color: 'lime' });
+  const running = rushing();
+  const state = game.setTeams(running, others(running));
+  assert.equal(game.activeRun(state), null);
+  assert.equal(state.timer.running, false);
+  assert.equal(game.toPublicState(state).rush, null);
+  assert.equal(game.canStartRun(state, 't9'), true);
+  const ready = enter('7x30');
+  assert.deepEqual(game.setTeams(ready, others(ready)).runs, [], 'nobody heard those songs');
+  assert.equal(game.setTeams(running, running.teams).timer, running.timer);
+});
+
+test('a clock left running does not follow the DJ out of hit_parade or into the 7x30', () => {
+  const challenge = game.toggleTimer(enter('hit_parade'), 0);
+  assert.equal(game.setRound(challenge, 'auction').timer.running, false);
+  const pause = game.toggleTimer(game.setTimer(enter('warmup'), 60), 0);
+  assert.deepEqual(game.setRound(pause, '7x30').timer, { total: 30, remaining: 30, endsAt: null, running: false });
+});
+
+test('the final ranking leaves the TV when a team has to see the game', () => {
+  const covered = (state) => ({ ...state, final: true });
+  assert.equal(game.toggleTimer(covered(enter('7x30')), 0).final, false);
+  assert.equal(game.answerRun(covered(rushing()), true, 1_000).final, false);
+  const auction = covered(enter('auction'));
+  assert.equal(game.setBid(auction, { seconds: 5 }).final, false);
+  assert.equal(game.setAudioPlaying(auction, true).final, false);
+  assert.equal(game.setAudioPlaying(covered(enter('warmup')), true).final, true, 'music for the winners');
+});
+
+test('a match of an older version is dropped, the teams stay', () => {
+  const old = { ...match(), schema_version: '1.1' };
+  assert.match(game.matchErrors(old)[0], /versione precedente/);
+  const teams = [{ id: 't1', name: 'Lupi', color: 'coral', score: 5 }, { id: 't2', name: 'Orsi', color: 'mint', score: 1 }];
+  const restored = game.restoreState({ version: 1, teams, match: old, round: 'cross_genre', usedTracks: { rock: 1 } });
+  assert.equal(restored.match, null);
+  assert.equal(restored.round, null);
+  assert.deepEqual(restored.teams.map(({ name, score }) => [name, score]), [['Lupi', 0], ['Orsi', 0]]);
+});
+
+test('every set of the 7x30 is checked', () => {
+  const broken = match();
+  broken.rounds['7x30'].sets[1] = [];
+  assert.match(game.matchErrors(broken)[0], /7x30, squadra 2: nessun brano/);
+  delete broken.rounds['7x30'].sets;
+  assert.match(game.matchErrors(broken)[0], /7x30: nessun brano/);
 });

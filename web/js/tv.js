@@ -1,8 +1,9 @@
-/** Audience view: draws the public state and nothing else. No audio, no commands. */
+/** Audience view: draws the public state and nothing else. No audio, no commands. The first page is in lobby.js. */
 
-import { leaders, ranking, roundMeta, timerRemaining } from './state.js';
+import { inLobby, leaders, ranking, roundMeta, timerRemaining } from './state.js';
 import { createTvLink } from './sync.js';
 import { el, formatTimer, icon, teamColor } from './dom.js';
+import { renderCountdown, renderDjPresence, renderLobby, setupLobby, showBuzz } from './lobby.js';
 
 const URGENT_SECONDS = 10;
 const EQ_BARS = 7;
@@ -18,7 +19,9 @@ let stageKey = null;
 function renderStage() {
   const key = JSON.stringify(state?.final
     ? ['final', state.teams]
-    : [state?.round, state?.trackIndex, state?.reveal, state?.genres, state?.selectedGenre]);
+    : [state?.round, state?.intro, state?.themes, state?.trackIndex, state?.reveal, state?.auction, state?.rush,
+      // Names and colours of the teams on stage.
+      (state?.auction || state?.rush) && state.teams.map(({ name, color }) => [name, color])]);
   if (key !== stageKey) {
     stageKey = key;
     $('stage').replaceChildren(stageContent());
@@ -34,20 +37,25 @@ function renderStage() {
 
 function stageContent() {
   if (state?.final) return finalRanking();
-  if (!state?.round) return welcome();
+  if (!state?.round) return ''; // The lobby is in view.
+  if (state.intro) return roundIntro();
   if (state.round === 'hit_parade') return challenge(state.reveal);
-  if (state.round === '7x30') return rush(state.reveal);
+  if (state.rush) return state.rush.done ? rushResult(state.rush) : rush(state.rush);
   if (state.reveal) return songReveal(state.reveal);
-  return state.round === 'cross_genre' ? genreGrid() : vinyl();
+  return state.auction ? auction(state.auction) : vinyl();
 }
 
-function welcome() {
-  return el('div', { className: 'tv-welcome' },
-    // Not logo.svg: an SVG used as an image cannot load the page fonts.
-    el('img', { src: 'assets/favicon.svg', alt: '' }),
-    el('h1', {}, 'Sarabanda'),
-    el('p', {}, 'Si comincia tra poco'));
+/** The rules of the round, on stage until the DJ starts it. */
+function roundIntro() {
+  const { title, rules, prizes, icon: name, id } = roundMeta(state.round);
+  return el('div', { className: 'tv-intro' },
+    el('div', { className: 'tv-intro-head' }, icon(`round-${name ?? id}`), el('h1', {}, title)),
+    state.themes.length > 0 && el('p', { className: 'tv-intro-themes' }, state.themes.join(', ')),
+    el('ol', {}, ...rules.map((rule) => el('li', {}, el('span', {}, rule)))),
+    el('div', { className: 'tv-intro-prizes' }, ...prizes.map((prize) => el('strong', {}, prize))));
 }
+
+const teamById = (id) => state.teams.find((team) => team.id === id);
 
 function disc() {
   return el('div', { className: 'tv-vinyl' },
@@ -57,20 +65,26 @@ function disc() {
 function vinyl() {
   return el('div', { className: 'tv-vinyl-stage' },
     disc(),
-    el('div', { className: 'tv-eq' }, ...Array.from({ length: EQ_BARS }, () => el('i'))),
+    equalizer(),
     el('p', { className: 'tv-hint' }));
 }
 
-function songReveal({ title, artist, genre }) {
+const equalizer = () => el('div', { className: 'tv-eq' }, ...Array.from({ length: EQ_BARS }, () => el('i')));
+
+function songReveal({ title, artist, genre, year }) {
   return el('div', { className: 'tv-reveal' },
-    genre && el('div', { className: 'tv-reveal-genre', vars: { '--g-color': genre.color } },
-      icon(`genre-${genre.id}`), genre.label),
+    el('div', { className: 'tv-reveal-tags' },
+      genre && el('div', { className: 'tv-reveal-genre', vars: { '--g-color': genre.color } },
+        icon(`genre-${genre.id}`), genre.label),
+      year && el('div', { className: 'tv-reveal-year tabular' }, String(year))),
     el('h1', {}, title),
     el('p', {}, artist));
 }
 
-/** hit_parade: two cards; the reveal fills them, then the year appears in the middle. */
+/** hit_parade: two cards; the reveal shows the songs, then the ranking, then the year in the middle. */
 function challenge(reveal) {
+  // Teams may still be writing after the songs are shown, so clock and question stay until the ranking.
+  const ranked = Boolean(reveal && 'winner' in reveal);
   const card = (side) => {
     const song = reveal?.[side];
     const result = reveal?.winner ? (reveal.winner === side ? ' winner' : ' loser') : '';
@@ -83,36 +97,64 @@ function challenge(reveal) {
   };
   const middle = reveal?.year
     ? el('div', { className: 'tv-hp-year tabular' }, String(reveal.year))
-    : !reveal && el('div', { className: 'tv-hp-timer tabular', dataset: { timer: '' } });
+    : !ranked && el('div', { className: 'tv-hp-timer tabular', dataset: { timer: '' } });
   return el('div', { className: 'tv-hp' },
     el('div', { className: 'tv-hp-grid' },
       card('a'),
       el('div', { className: 'tv-hp-center' }, el('div', { className: 'tv-hp-vs' }, 'VS'), middle),
       card('b')),
-    el('p', { className: 'tv-hp-note' }, reveal
+    el('p', { className: 'tv-hp-note' }, ranked
       ? (reveal.chart ?? '')
-      : 'Chi è arrivato più in alto in classifica? E in che anno?'));
+      : 'Stessa classifica annuale: chi è più in alto? E di che anno è?'));
 }
 
-/** 7x30: the clock is the show; the revealed song appears below it. */
-function rush(reveal) {
+/** auction: two clues, and below them the bid as it goes down. */
+function auction({ genre, year, bid }) {
+  const team = teamById(bid.teamId);
+  return el('div', { className: 'tv-auction' },
+    el('div', { className: 'tv-clues' },
+      genre && el('div', { className: 'tv-clue', vars: { '--g-color': genre.color } },
+        icon(`genre-${genre.id}`), el('strong', {}, genre.label)),
+      year && el('div', { className: 'tv-clue' }, el('strong', { className: 'tv-clue-year tabular' }, String(year)))),
+    team || bid.seconds !== null
+      ? el('p', { className: 'tv-bid', vars: { '--t-color': team ? teamColor(team) : 'inherit' } },
+        team && el('span', { className: 'tv-bid-team' }, team.name),
+        bid.seconds !== null && el('span', { className: 'tv-bid-seconds' },
+          el('strong', { className: 'tabular' }, String(bid.seconds)), bid.seconds === 1 ? ' secondo' : ' secondi'))
+      : el('p', { className: 'tv-bid' }, 'Chi offre meno secondi?'),
+    equalizer());
+}
+
+function rushTeam({ teamId }) {
+  const team = teamById(teamId);
+  return el('p', { className: 'tv-rush-team', vars: { '--t-color': team ? teamColor(team) : 'inherit' } }, team?.name ?? '');
+}
+
+/** 7x30: the clock is the show; each song appears below it once answered. */
+function rush(run) {
+  const last = run.songs.at(-1);
   return el('div', { className: 'tv-rush' },
+    rushTeam(run),
     el('div', { className: 'tv-rush-timer tabular', dataset: { timer: '' } }),
     el('div', { className: 'tv-rush-bar' }, el('div', { id: 'rush-bar' })),
-    reveal
-      ? el('p', { className: 'tv-rush-song' }, el('strong', {}, reveal.title), ` ${reveal.artist}`)
-      : el('p', { className: 'tv-rush-note', id: 'rush-note' }));
+    el('div', { className: 'tv-rush-dots' }, ...Array.from({ length: state.trackTotal }, (_, i) => {
+      const mood = i < run.results.length ? (run.results[i] ? ' right' : ' passed') : i === run.index ? ' now' : '';
+      return el('span', { className: `tv-rush-dot${mood}` }, run.results[i] ? '✓' : String(i + 1));
+    })),
+    last && !run.lastCall
+      ? el('p', { className: 'tv-rush-song' }, el('strong', {}, last.title), ` ${last.artist}`)
+      : el('p', { className: 'tv-rush-song' }, run.lastCall ? 'Tempo! Ultima risposta?' : run.started ? 'Che canzone è?' : 'Pronti?'));
 }
 
-function genreGrid() {
-  const { genres, selectedGenre } = state;
-  return el('div', { className: 'tv-genres' }, ...genres.map(({ id, label, color, left }) => {
-    const mood = selectedGenre ? (id === selectedGenre ? ' selected' : ' dimmed') : left === 0 ? ' dimmed' : '';
-    return el('div', { className: `tv-genre${mood}`, vars: { '--g-color': color ?? 'currentColor' } },
-      icon(`genre-${id}`),
-      el('strong', {}, label),
-      el('span', {}, left === 0 ? 'Esaurito' : left === 1 ? '1 brano' : `${left} brani`));
-  }));
+/** 7x30: how the run went, with every song that was played. */
+function rushResult(run) {
+  const right = run.results.filter(Boolean).length;
+  return el('div', { className: 'tv-rush' },
+    rushTeam(run),
+    el('h1', { className: 'tv-rush-total' }, `${right} su ${state.trackTotal}`),
+    el('ul', { className: 'tv-rush-list' }, ...run.songs.map((song, i) => el('li', { className: run.results[i] ? 'right' : '' },
+      el('span', { className: 'tv-rush-mark' }, run.results[i] ? '✓' : '–'),
+      el('strong', {}, song.title), el('span', {}, song.artist)))));
 }
 
 /** Rows appear from last to first, the winner at the end. */
@@ -132,15 +174,14 @@ function finalRanking() {
 
 function renderHeader() {
   const meta = roundMeta(state?.round);
-  $('round').hidden = !meta;
+  // The rules already carry the title of the round, much larger.
+  $('round').hidden = !meta || state.intro;
   $('progress').hidden = !meta;
   if (!meta) return;
-  $('round').replaceChildren(icon(`round-${meta.id}`), el('span', {}, meta.title));
-  // cross_genre never plays its whole pool, so a total would mislead.
-  const open = state.round === 'cross_genre';
-  $('progress').hidden = open && state.trackIndex < 0;
+  $('round').replaceChildren(icon(`round-${meta.icon ?? meta.id}`), el('span', {}, meta.title));
+  $('progress').hidden = state.intro || state.trackTotal === 0;
   $('progress').replaceChildren(
-    `${meta.item} `, el('strong', {}, String(state.trackIndex + 1)), open ? '' : ` / ${state.trackTotal}`);
+    `${meta.item} `, el('strong', {}, String(state.trackIndex + 1)), ` / ${state.trackTotal}`);
 }
 
 /** The header clock shows only when touched; rounds with a clock on stage use that one. */
@@ -150,16 +191,16 @@ function renderTimer() {
   const left = timerRemaining(timer, Date.now());
   const onStage = $('stage').querySelector('[data-timer]');
   const clock = onStage ?? $('timer');
-  $('timer').hidden = Boolean(onStage) || (!timer.running && left === timer.total);
+  $('timer').hidden = Boolean(onStage) || Boolean(state.rush?.done) || (!timer.running && left === timer.total);
   clock.textContent = formatTimer(left);
   clock.classList.toggle('urgent', left <= URGENT_SECONDS);
+  // hit_parade: with the songs in view, a clock at zero has nothing left to say.
+  if (onStage) onStage.hidden = left === 0 && Boolean(state.reveal);
 
   const bar = $('rush-bar');
   if (!bar) return;
   bar.style.transform = `scaleX(${left / timer.total})`;
   bar.classList.toggle('urgent', left <= URGENT_SECONDS);
-  const note = $('rush-note');
-  if (note) note.textContent = left === 0 ? 'Tempo scaduto!' : left <= URGENT_SECONDS ? 'Ultimi secondi!' : 'Quanti brani riconoscete?';
 }
 
 function renderScores(previous) {
@@ -180,9 +221,18 @@ function renderScores(previous) {
   });
 }
 
+/** The lobby until the first round, then the game. */
+function renderPage() {
+  const lobby = inLobby(state);
+  renderLobby(state, lobby);
+  renderCountdown(state);
+  for (const id of ['header', 'stage', 'scores']) $(id).hidden = lobby;
+}
+
 function onState(next) {
   const previous = state;
   state = next;
+  renderPage();
   renderHeader();
   renderStage();
   renderTimer();
@@ -191,6 +241,10 @@ function onState(next) {
   if (JSON.stringify(previous?.teams) !== JSON.stringify(state.teams)) renderScores(previous);
 }
 
-renderStage();
-createTvLink({ onState });
-setInterval(renderTimer, 100);
+setupLobby();
+renderPage();
+createTvLink({ onState, onBuzz: showBuzz, onPresence: renderDjPresence });
+setInterval(() => {
+  renderTimer();
+  renderCountdown(state);
+}, 100);

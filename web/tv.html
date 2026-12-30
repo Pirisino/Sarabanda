@@ -7,9 +7,80 @@
   <link rel="icon" href="assets/favicon.svg">
   <link rel="stylesheet" href="css/common.css">
   <link rel="stylesheet" href="css/tv.css">
+  <link rel="stylesheet" href="css/lobby.css">
   <script type="module" src="js/tv.js"></script>
 </head>
 <body>
+  <section class="lobby" id="lobby">
+    <div class="lobby-bg" aria-hidden="true">
+      <div class="lobby-glow cyan"></div>
+      <div class="lobby-glow magenta"></div>
+      <div class="lobby-glow amber"></div>
+      <div class="lobby-grid"></div>
+      <svg class="lobby-vinyl" viewBox="0 0 200 200" fill="none" stroke="#94A3B8" stroke-width="0.6">
+        <circle cx="100" cy="100" r="96" stroke="#06B6D4" stroke-width="1.2"/>
+        <circle cx="100" cy="100" r="84" stroke-dasharray="12 6"/>
+        <circle cx="100" cy="100" r="72"/>
+        <circle cx="100" cy="100" r="60" stroke-dasharray="8 8"/>
+        <circle cx="100" cy="100" r="48"/>
+        <circle cx="100" cy="100" r="34" stroke="#F59E0B" stroke-width="1.2" stroke-dasharray="6 4"/>
+        <circle cx="100" cy="100" r="10" stroke="#EC4899" stroke-width="1.5"/>
+      </svg>
+    </div>
+    <button class="lobby-pill lobby-fullscreen" id="fullscreen">Schermo intero</button>
+    <div class="lobby-main">
+      <header>
+        <div class="lobby-title">
+          <div class="lobby-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <h1>SARABANDA</h1>
+          <div class="lobby-eq right" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+      </header>
+      <p class="lobby-subtitle">Party Game Edition</p>
+      <div class="lobby-teams" id="lobby-teams"></div>
+      <div class="lobby-rounds" id="lobby-rounds"></div>
+      <div class="lobby-pill lobby-rule" id="lobby-rule"></div>
+      <footer class="lobby-footer">
+        <button class="lobby-pill lobby-manual" id="open-manual">Manuale giocatori</button>
+        <div class="lobby-info">
+          <span class="lobby-pill" id="lobby-themes" hidden></span>
+          <span class="lobby-pill" id="lobby-chart" hidden></span>
+        </div>
+        <span class="lobby-pill lobby-status" id="lobby-status"></span>
+      </footer>
+    </div>
+  </section>
+
+  <dialog class="manual" id="manual" aria-labelledby="manual-title">
+    <div class="manual-content">
+      <header>
+        <h2 id="manual-title">Manuale giocatori</h2>
+        <button class="manual-close" id="manual-close" aria-label="Chiudi">×</button>
+      </header>
+      <div class="manual-intro">
+        <section>
+          <h3>Come si gioca</h3>
+          <ul>
+            <li>Si gioca a squadre, oppure ognuno per sé fino a 6 giocatori.</li>
+            <li>Mettete i pupazzi al centro del tavolo: servono per prenotarvi.</li>
+            <li>Tenete pronti foglio e pennarello per Hit Parade.</li>
+          </ul>
+        </section>
+        <section>
+          <h3>Regole generali</h3>
+          <ul>
+            <li><strong>Prenotazione:</strong> suona il pupazzo per fermare il brano e rispondere.</li>
+            <li><strong>Falsa partenza o errore:</strong> resti fermo fino al brano successivo.</li>
+            <li id="manual-chart"></li>
+          </ul>
+        </section>
+      </div>
+      <div class="manual-rounds" id="manual-rounds"></div>
+    </div>
+  </dialog>
+
+  <div class="countdown" id="countdown" aria-live="assertive" hidden></div>
+
   <header class="tv-header" id="header">
     <div class="tv-round-pill" id="round"></div>
     <div class="tv-timer-chip tabular" id="timer" hidden></div>

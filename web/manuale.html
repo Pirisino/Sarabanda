@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manuale DJ — Sarabanda</title>
+  <link rel="icon" href="assets/favicon.svg">
+  <link rel="stylesheet" href="css/common.css">
+  <link rel="stylesheet" href="css/manuale.css">
+</head>
+<body>
+  <!-- Works with a double click too: no scripts, nothing that needs the server. -->
+  <header class="man-topbar">
+    <h1>Sarabanda, manuale del DJ</h1>
+    <nav aria-label="Sezioni">
+      <a href="#setup">Setup</a>
+      <a href="#configurazione">Configurazione</a>
+      <a href="#match">Match</a>
+      <a href="#turni">Turni</a>
+      <a href="#problemi">Problemi</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="man-section" id="setup">
+      <h2>Setup</h2>
+      <p class="man-intro">Collegare tutto e aprire le due finestre: la console per te, la TV per il pubblico.</p>
+
+      <h3>Cosa serve</h3>
+      <ul>
+        <li>Un laptop con Chrome e Python, collegato a una TV.</li>
+        <li>Una cassa, oppure l'audio della TV.</li>
+        <li>Pupazzi sonori per prenotarsi, al centro del tavolo.</li>
+        <li>Un foglio e un pennarello per squadra.</li>
+      </ul>
+
+      <h3>Avvio</h3>
+      <ol>
+        <li>Collega la TV, premi <kbd>Win</kbd> + <kbd>P</kbd> e scegli <strong>Estendi</strong>.</li>
+        <li>Apri PowerShell nella cartella del progetto e avvia il server. Lascia aperta la finestra per tutta la serata.
+          <code class="block">python scripts/serve.py</code></li>
+        <li>In Chrome apri la console.
+          <code class="block">http://localhost:8000/web/dj.html</code></li>
+        <li>Premi <strong>Apri TV</strong>: è arancione finché la TV non è collegata. Sposta la nuova finestra sulla TV e premi <kbd>F11</kbd>.</li>
+        <li>Controlla che nella console compaia <strong>TV connessa</strong>. Sulla TV c'è la pagina di benvenuto, con squadre e manche: resta fino alla prima manche. Il pulsante <strong>Manuale giocatori</strong> mostra le regole a tutti.</li>
+      </ol>
+    </section>
+
+    <section class="man-section" id="configurazione">
+      <h2>Configurazione</h2>
+      <p class="man-intro">Da fare con calma, prima che arrivino gli ospiti.</p>
+      <ol>
+        <li><strong>Crea la partita.</strong> Premi <strong>Crea nuova partita</strong> e scegli la modalità. La console sceglie i brani, salva il file nella cartella <code>matches</code> e lo carica. Le partite già create restano.
+          <ul>
+            <li><strong>Completa:</strong> cinque manche diverse, circa un'ora.</li>
+            <li><strong>Semplice:</strong> solo Indovina la Canzone, 30 brani. Puoi fermarti quando vuoi. Se vuoi, scegli epoche e temi: la console dice subito quanti brani ci sono.</li>
+          </ul></li>
+        <li><strong>Oppure riprendine una.</strong> Con <strong>Carica partita</strong> scegli un file <code>match_…json</code> dalla cartella <code>matches</code>.</li>
+        <li><strong>Imposta le squadre.</strong> Con <strong>Squadre</strong> scegli nomi e colori, da 2 a 6 squadre.</li>
+        <li><strong>Prova l'audio.</strong> Fai partire un brano e un effetto, poi regola il volume.</li>
+        <li><strong>Azzera la prova.</strong> <strong>Reset</strong> riporta a zero punti e avanzamento. Squadre e brani restano.</li>
+        <li><strong>Stampa il piano B.</strong> È il file che finisce con <code>_backup.md</code>, accanto alla partita. Contiene le risposte: tienilo tu.</li>
+      </ol>
+      <p class="man-note">Metti il laptop in carica e disattiva sospensione e notifiche di Windows.</p>
+    </section>
+
+    <section class="man-section" id="match">
+      <h2>Match</h2>
+      <p class="man-intro">La partita completa ha cinque manche, più uno spareggio se serve. Quella semplice ne ha una sola.</p>
+
+      <h3>La console</h3>
+      <div class="man-console">
+        <div class="wide"><strong>Barra in alto</strong>Manche, classifica finale, TV, squadre, reset</div>
+        <div><strong>Timer, messaggio, partita</strong>Tempo, testo ed effetti da mostrare sulla TV, creazione della partita</div>
+        <div><strong>Brano</strong>Player, titolo e risposta che vedi solo tu, tasti per rivelare e andare avanti</div>
+        <div><strong>Punteggi ed effetti</strong>Punti di ogni squadra, annullamento dell'ultimo, suoni</div>
+      </div>
+
+      <h3>Si comincia</h3>
+      <p>Sotto <strong>Messaggio sulla TV</strong> ci sono tre effetti per la pagina iniziale. I numeri sono quelli delle squadre sulla TV. Quando apri una manche si spengono, dopo un Reset tornano.</p>
+      <ol>
+        <li><strong>Pupazzo:</strong> ogni squadra prova il suo. Quando lo senti, premi il numero: sulla TV compare «Pupazzo OK!».</li>
+        <li><strong>Pronti!:</strong> premi il numero di chi è pronto. Premilo di nuovo per tornare indietro.</li>
+        <li><strong>Conto alla rovescia:</strong> 3, 2, 1 e si aprono le regole della prima manche. Per fermarlo premi <strong>Ferma il conto</strong>.</li>
+      </ol>
+
+      <h3>Come si gioca un brano</h3>
+      <ol>
+        <li>Scegli la manche nella barra in alto: sulla TV compaiono le regole.</li>
+        <li>Quando siete pronti premi <kbd>Spazio</kbd>: le regole vanno via e parte la musica. Con <strong>Inizia la manche</strong> le togli senza far partire niente.</li>
+        <li>Quando una squadra si prenota, premi di nuovo <kbd>Spazio</kbd> per fermarla.</li>
+        <li>Ascolta la risposta e assegna i punti.</li>
+        <li>Premi <kbd>R</kbd> per mostrare la soluzione sulla TV. Fino a quel momento il pubblico non la vede.</li>
+        <li>Premi <kbd>→</kbd> per passare al brano successivo.</li>
+      </ol>
+      <p class="man-note">Chi si prenota prima del via, o sbaglia, resta fermo fino al brano successivo.</p>
+
+      <h3>Comandi utili</h3>
+      <table>
+        <tr><th scope="row"><kbd>Spazio</kbd></th><td>Avvia o ferma la musica</td></tr>
+        <tr><th scope="row"><kbd>T</kbd></th><td>Avvia o ferma il timer</td></tr>
+        <tr><th scope="row"><kbd>R</kbd></th><td>Il pulsante giallo: inizia la manche, poi rivela sulla TV</td></tr>
+        <tr><th scope="row"><kbd>→</kbd></th><td>Brano successivo</td></tr>
+        <tr><th scope="row"><kbd>A</kbd> e <kbd>B</kbd></th><td>Cambia brano in Hit Parade</td></tr>
+        <tr><th scope="row"><kbd>Invio</kbd> e <kbd>→</kbd></th><td>Nel 7x30: risposta giusta e passo</td></tr>
+        <tr><th scope="row">Timer 10s, 30s, 60s</th><td>Scegli la durata, poi premi Avvia. Allo scadere la musica si ferma da sola.</td></tr>
+        <tr><th scope="row">Effetti</th><td>Suoni da lanciare quando vuoi. Mooseca parte anche da sola a ogni cambio manche. Per fermare un suono lungo, premi di nuovo il suo tasto. Audio OFF li spegne tutti.</td></tr>
+        <tr><th scope="row">Annulla ultimo</th><td>Toglie l'ultimo punteggio assegnato</td></tr>
+        <tr><th scope="row">Classifica finale</th><td>Mostra il podio sulla TV</td></tr>
+      </table>
+    </section>
+
+    <section class="man-section" id="turni">
+      <h2>Turni</h2>
+      <p class="man-intro">Le regole di ogni manche sono già sulla TV quando la apri. Per rivederle, premi di nuovo il nome della manche mentre la musica è ferma.</p>
+
+      <article class="man-round">
+        <header><h3>Indovina la Canzone, partita semplice</h3><span class="man-points">+1 titolo, +1 artista</span></header>
+        <div class="man-roles">
+          <div><h4>Le squadre</h4><p>È l'unica manche della partita semplice. Si prenotano e dicono titolo e artista.</p></div>
+          <div><h4>Il DJ</h4><p>Fa partire il brano e lo ferma alla prenotazione. Chiude quando vuole con <strong>Classifica finale</strong>.</p></div>
+        </div>
+      </article>
+
+      <article class="man-round">
+        <header><h3>1. Indovina la Canzone</h3><span class="man-points">+1 titolo, +1 artista</span></header>
+        <div class="man-roles">
+          <div><h4>Le squadre</h4><p>Si prenotano e dicono titolo e artista.</p></div>
+          <div><h4>Il DJ</h4><p>Fa partire il brano e lo ferma alla prenotazione.</p></div>
+        </div>
+      </article>
+
+      <article class="man-round">
+        <header><h3>2. Strofa cieca</h3><span class="man-points">+2 a chi canta la strofa</span></header>
+        <div class="man-roles">
+          <div><h4>Le squadre</h4><p>Quando la musica si ferma, si prenotano e cantano il verso che segue.</p></div>
+          <div><h4>Il DJ</h4><p>Ferma il brano dove vuole. Per alcuni brani, <strong>Taglio suggerito</strong> indica un punto adatto e il testo da cantare. Per controllare la risposta, fa ripartire la musica.</p></div>
+        </div>
+      </article>
+
+      <article class="man-round">
+        <header><h3>3. Hit Parade</h3><span class="man-points">Fino a 4 punti a sfida</span></header>
+        <div class="man-roles">
+          <div><h4>Le squadre</h4><p>Ascoltano due brani della stessa classifica annuale. Scrivono quale era più in alto, A o B, e di che anno è la classifica.</p></div>
+          <div><h4>Il DJ</h4><p>Fa ascoltare A e B, poi avvia i 30 secondi per scrivere. Con <kbd>R</kbd> rivela prima le canzoni, poi la classifica, poi l'anno.</p></div>
+        </div>
+        <table>
+          <tr><th scope="row">Vincitore giusto</th><td>+1</td></tr>
+          <tr><th scope="row">Anno più vicino</th><td>+1, anche a più squadre se sono alla stessa distanza</td></tr>
+          <tr><th scope="row">Anno esatto</th><td>+2, al posto del punto per il più vicino</td></tr>
+          <tr><th scope="row">En plein</th><td>+1 in più a chi indovina vincitore e anno esatto</td></tr>
+        </table>
+        <p class="man-note">L'anno è quello della classifica, che può essere diverso dall'uscita del brano. Dillo prima di iniziare.</p>
+      </article>
+
+      <article class="man-round">
+        <header><h3>4. Asta musicale</h3><span class="man-points">+3 a chi vince l'asta, +1 a chi ruba</span></header>
+        <div class="man-roles">
+          <div><h4>Le squadre</h4><p>Vedono solo genere e anno. Offrono quanti secondi di musica gli bastano: vince chi ne chiede meno.</p></div>
+          <div><h4>Il DJ</h4><p>Sceglie la squadra e i secondi, poi preme <kbd>Spazio</kbd>: la musica si ferma da sola. Se la risposta è sbagliata preme di nuovo <kbd>Spazio</kbd>, e il primo che si prenota può rubare.</p></div>
+        </div>
+      </article>
+
+      <article class="man-round">
+        <header><h3>5. Il 7x30</h3><span class="man-points">+1 a brano, automatico</span></header>
+        <div class="man-roles">
+          <div><h4>Le squadre</h4><p>Giocano una alla volta, dall'ultima in classifica: 7 canzoni in 30 secondi. Basta il titolo. Chi non sa dice «passo», e la canzone non torna.</p></div>
+          <div><h4>Il DJ</h4><p>Sceglie la squadra e preme <strong>Via!</strong>: partono insieme tempo e musica. Poi <kbd>Invio</kbd> se è giusta, <kbd>→</kbd> se passano. Il punto si aggiunge da solo e la canzone dopo parte subito.</p></div>
+        </div>
+        <p class="man-note">Allo scadere l'ultimo titolo resta segreto finché decidi tu: <strong>Ultima risposta giusta</strong> oppure <strong>Chiudi il turno</strong>. Se sbagli tasto, <strong>Annulla ultimo</strong> toglie il punto.</p>
+      </article>
+
+      <article class="man-round">
+        <header><h3>Spareggio</h3><span class="man-points">Chi arriva a 2 vince</span></header>
+        <div class="man-roles">
+          <div><h4>Le squadre</h4><p>Solo quelle in parità in testa. Si prenotano e indovinano titolo o artista, su tre brani al massimo.</p></div>
+          <div><h4>Il DJ</h4><p>Assegna i punti e chiude con <strong>Classifica finale</strong>.</p></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="man-section" id="problemi">
+      <h2>Se qualcosa va storto</h2>
+      <table>
+        <tr><th scope="row">La console si chiude</th><td>Riaprila: punti, brano e timer tornano com'erano. Premi Play per far ripartire l'audio. Nel 7x30 il tempo si ferma e aspetta te.</td></tr>
+        <tr><th scope="row">Una partita vecchia non si carica</th><td>È stata creata con una versione precedente del gioco: creane una nuova.</td></tr>
+        <tr><th scope="row">La TV si chiude</th><td>Premi <strong>Apri TV</strong>. La musica non si ferma.</td></tr>
+        <tr><th scope="row">Il server non risponde</th><td>Riavvia il comando del Setup, poi premi <strong>Riprova</strong> nella console.</td></tr>
+        <tr><th scope="row">Un brano non parte</th><td>Usa il link YouTube che compare, se c'è internet, oppure passa al successivo. Nel 7x30 il tempo si ferma da solo: premi <kbd>→</kbd> e poi <kbd>Spazio</kbd>.</td></tr>
+        <tr><th scope="row">Il laptop si rompe</th><td>Usa il piano B stampato, la musica dal telefono e i punti su carta.</td></tr>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

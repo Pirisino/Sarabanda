@@ -63,6 +63,25 @@ body {
   filter: brightness(1.1);
 }
 
+/* Something the DJ still has to do. */
+.btn-alert,
+.btn-alert:hover:not(:disabled) {
+  background: var(--accent-orange);
+  border-color: var(--accent-orange);
+  color: var(--bg-main);
+  font-weight: 700;
+  animation: alert-pulse 1.6s ease-out infinite;
+}
+
+@keyframes alert-pulse {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-orange) 70%, transparent); }
+  70%, to { box-shadow: 0 0 0 10px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-alert { animation: none; }
+}
+
 input[type="text"] {
   width: 100%;
   min-width: 0;
@@ -145,7 +164,7 @@ input[type="text"] {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 270px minmax(0, 1fr) 270px;
+  grid-template-columns: 260px minmax(0, 1fr) 350px;
   gap: 0.75rem;
 }
 
@@ -174,14 +193,27 @@ input[type="text"] {
 
 /* ---------- Teams ---------- */
 
+.dj-scores {
+  display: flex;
+  flex-direction: column;
+}
+
+.dj-scores > * {
+  flex-shrink: 0;
+}
+
 .dj-team-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.35rem;
+  margin-bottom: 0.8rem;
 }
 
 .dj-team {
-  padding: 0.5rem 0.65rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0.4rem 0.2rem 0.55rem;
   background: var(--bg-main);
   border: 1px solid var(--border-subtle);
   border-left: 4px solid var(--t-color);
@@ -189,10 +221,11 @@ input[type="text"] {
 }
 
 .dj-team-head {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  margin-bottom: 0.4rem;
 }
 
 .dj-team-name {
@@ -219,12 +252,12 @@ input[type="text"] {
 
 .dj-score-btns {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.35rem;
+  grid-template-columns: repeat(4, 2.1rem);
+  gap: 0.25rem;
 }
 
 .dj-score-btn {
-  padding: 0.35rem 0;
+  padding: 0.3rem 0;
   border-radius: 6px;
   font-size: 0.82rem;
   font-weight: 700;
@@ -428,6 +461,15 @@ input[type="text"] {
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
+.dj-lyrics summary {
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.dj-lyrics dl {
+  margin: 0.4rem 0 0;
+}
+
 .dj-lyrics dt {
   font-size: 0.75rem;
   font-weight: 600;
@@ -523,7 +565,7 @@ input[type="text"] {
   gap: 0.4rem;
 }
 
-/* ---------- Hit Parade sides, genre picker ---------- */
+/* ---------- Hit Parade sides, team picker ---------- */
 
 .dj-sides {
   display: grid;
@@ -568,35 +610,68 @@ input[type="text"] {
   color: var(--text-secondary);
 }
 
-.dj-genre-grid {
+.dj-picker {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
-  gap: 0.6rem;
-}
-
-.dj-genre-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.9rem 0.5rem;
-  font-size: 0.85rem;
+  gap: 0.5rem;
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 0.65rem;
   background: var(--bg-main);
-  border: 1px solid color-mix(in srgb, var(--g-color) 55%, transparent);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
 }
 
-.dj-genre-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--g-color) 14%, var(--bg-main));
+.dj-picker-label {
+  font-size: 0.85rem;
+  font-weight: 700;
 }
 
-.dj-genre-btn .icon {
-  font-size: 1.7rem;
-  color: var(--g-color);
+.dj-picker-note {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
 }
 
-.dj-genre-btn span {
+.dj-picker-note:empty {
+  display: none;
+}
+
+.dj-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.dj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.3rem;
+  padding: 0.35rem 0.8rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  background: var(--bg-surface);
+  border: 2px solid color-mix(in srgb, var(--t-color, var(--border-bright)) 55%, transparent);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.dj-chip:hover:not(:disabled, .active, :has(input:checked)) {
+  background: var(--bg-surface-hover);
+}
+
+.dj-chip.active,
+.dj-chip:has(input:checked) {
+  background: color-mix(in srgb, var(--t-color, var(--accent-cyan)) 28%, var(--bg-surface));
+  border-color: var(--t-color, var(--accent-cyan));
+}
+
+/* The chosen one must stay readable while the choice is locked. */
+.dj-chip.active:disabled {
+  opacity: 1;
+}
+
+.dj-chip-note {
   font-size: 0.75rem;
+  font-weight: 600;
   color: var(--text-secondary);
 }
 
@@ -617,6 +692,14 @@ input[type="text"] {
   margin-top: 0.6rem;
   font-size: 0.75rem;
   color: var(--text-secondary);
+}
+
+#keys {
+  display: contents;
+}
+
+.dj-shortcuts a {
+  color: var(--accent-cyan);
 }
 
 .dj-shortcuts kbd {
@@ -662,19 +745,19 @@ input[type="text"] {
 }
 
 .dj-sfx-grid {
+  /* The buttons take the height left by the teams, within these limits. */
+  flex: 1 1 0;
+  min-height: calc(4 * 2.6rem + 3 * 0.4rem);
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.45rem;
-  margin-bottom: 0.9rem;
+  grid-auto-rows: minmax(2.6rem, 4rem);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
 }
 
 .dj-sfx-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  padding: 0.65rem 0.5rem;
-  font-size: 0.8rem;
+  --sfx-color: var(--accent-cyan);
+  padding: 0.25rem;
+  font-size: 1rem;
   font-weight: 700;
   color: var(--sfx-color);
   background: var(--bg-main);
@@ -686,10 +769,14 @@ input[type="text"] {
   background: var(--bg-surface-hover);
 }
 
-.dj-sfx-btn.buzzer { --sfx-color: var(--accent-cyan); }
 .dj-sfx-btn.correct { --sfx-color: var(--accent-green); }
 .dj-sfx-btn.error { --sfx-color: var(--accent-magenta); }
-.dj-sfx-btn.timeup { --sfx-color: var(--accent-gold); }
+.dj-sfx-btn.mooseca { --sfx-color: var(--accent-gold); }
+
+.dj-match {
+  display: grid;
+  gap: 0.4rem;
+}
 
 .dj-banner {
   display: grid;
@@ -701,11 +788,57 @@ input[type="text"] {
   grid-column: 1 / -1;
 }
 
+/* Effects for the lobby of the TV. */
+.dj-lobby {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin: 0.6rem 0 0.9rem;
+  font-size: 0.8rem;
+}
+
+.dj-lobby-note,
+.dj-lobby > .btn {
+  grid-column: 1 / -1;
+}
+
+.dj-lobby-note {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.dj-lobby-teams {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+}
+
+.dj-lobby-team {
+  min-height: 1.75rem;
+  font-weight: 700;
+  color: var(--t-color);
+  background: color-mix(in srgb, var(--t-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--t-color) 55%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.dj-lobby-team:hover:not(:disabled) {
+  border-color: var(--t-color);
+}
+
+.dj-lobby-team.active,
+.dj-lobby-team:active:not(:disabled) {
+  color: var(--bg-main);
+  background: var(--t-color);
+}
+
 /* ---------- Dialogs, notices ---------- */
 
 .dj-dialog {
   margin: auto;
-  width: min(560px, calc(100vw - 2rem));
+  width: min(620px, calc(100vw - 2rem));
   padding: 1.25rem;
   color: var(--text-primary);
   background: var(--bg-surface);
@@ -728,6 +861,74 @@ input[type="text"] {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 1.25rem;
+}
+
+.dj-warning {
+  margin-bottom: 0.75rem;
+  color: var(--accent-gold);
+}
+
+.dj-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.dj-mode {
+  padding: 1rem;
+  text-align: left;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  background: var(--bg-main);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-md);
+}
+
+.dj-mode:hover,
+.dj-mode:has(input:checked) {
+  border-color: var(--accent-cyan);
+}
+
+.dj-mode:has(input:checked) {
+  background: color-mix(in srgb, var(--accent-cyan) 14%, var(--bg-main));
+}
+
+.dj-mode input {
+  float: right;
+  accent-color: var(--accent-cyan);
+}
+
+.dj-themes fieldset {
+  margin-top: 0.9rem;
+  border: 0;
+}
+
+.dj-themes legend {
+  margin-bottom: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.dj-themes .dj-chip {
+  font-size: 0.82rem;
+}
+
+.dj-chip input {
+  accent-color: var(--accent-cyan);
+}
+
+.dj-theme-count {
+  margin-top: 0.9rem;
+  font-size: 0.85rem;
+}
+
+.dj-mode strong {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-size: 1.1rem;
+  color: var(--text-primary);
 }
 
 .dj-team-rows {
@@ -776,13 +977,13 @@ input[type="text"] {
 
 .dj-toasts {
   position: fixed;
-  right: 1rem;
+  left: 1rem;
   bottom: 1rem;
   z-index: 20;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  width: 245px; /* Stays inside the right column, clear of the deck buttons. */
+  width: 245px; /* Stays inside the left column, clear of the deck buttons. */
   pointer-events: none;
 }
 

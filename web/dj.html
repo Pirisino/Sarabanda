@@ -17,19 +17,43 @@
       <button class="btn btn-sm" id="final" aria-pressed="false">Classifica finale</button>
       <button class="btn btn-sm" id="open-tv"><svg class="icon"><use href="assets/icons.svg#icon-ui-tv"/></svg> Apri TV</button>
       <button class="btn btn-sm" id="edit-teams">Squadre</button>
-      <button class="btn btn-sm" id="load-match">Carica partita</button>
       <button class="btn btn-sm btn-magenta" id="reset-game">Reset</button>
-      <input type="file" id="match-file" accept=".json,application/json" hidden>
     </div>
   </header>
 
   <main class="dj-grid">
-    <section class="dj-card dj-scroll" aria-label="Punteggi">
-      <h2 class="dj-card-title">
-        Punteggi
-        <button class="btn btn-sm" id="undo-score">Annulla ultimo</button>
-      </h2>
-      <div class="dj-team-list" id="teams"></div>
+    <section class="dj-card dj-scroll" aria-label="Timer, messaggio e partita">
+      <h2 class="dj-card-title">Timer</h2>
+      <div class="dj-timer">
+        <div class="dj-timer-num tabular" id="timer">00:30</div>
+        <div class="dj-timer-row" id="timer-presets"></div>
+        <div class="dj-timer-row">
+          <button class="btn btn-sm btn-solid-cyan" id="timer-toggle">Avvia</button>
+          <button class="btn btn-sm" id="timer-reset">Azzera</button>
+        </div>
+      </div>
+
+      <h2 class="dj-card-title">Messaggio sulla TV</h2>
+      <form class="dj-banner" id="banner-form">
+        <input type="text" id="banner" aria-label="Messaggio sulla TV" autocomplete="off">
+        <button class="btn btn-sm" type="submit">Mostra</button>
+        <button class="btn btn-sm" type="button" id="banner-clear">Togli</button>
+      </form>
+      <div class="dj-lobby">
+        <p class="dj-lobby-note">Solo sulla pagina iniziale della TV:</p>
+        <span id="ready-label">Pronti!</span>
+        <div class="dj-lobby-teams" id="ready-teams" role="group" aria-labelledby="ready-label"></div>
+        <span id="buzz-label">Pupazzo</span>
+        <div class="dj-lobby-teams" id="buzz-teams" role="group" aria-labelledby="buzz-label"></div>
+        <button class="btn btn-sm" id="countdown">Conto alla rovescia</button>
+      </div>
+
+      <h2 class="dj-card-title">Partita</h2>
+      <div class="dj-match">
+        <button class="btn btn-sm" id="new-match">Crea nuova partita</button>
+        <button class="btn btn-sm" id="load-match">Carica partita</button>
+        <input type="file" id="match-file" accept=".json,application/json" hidden>
+      </div>
     </section>
 
     <section class="dj-card dj-deck" aria-label="Brano attivo">
@@ -41,12 +65,15 @@
         <span class="mono" id="deck-progress"></span>
       </h2>
 
-      <div class="dj-deck-body" id="genre-picker" hidden>
-        <div class="dj-genre-grid" id="genre-grid"></div>
-      </div>
-
       <div class="dj-deck-body" id="deck" hidden>
         <div class="dj-sides" id="sides" hidden></div>
+
+        <div class="dj-picker" id="picker" hidden>
+          <span class="dj-picker-label" id="picker-label"></span>
+          <div class="dj-chips" id="picker-teams" role="group" aria-labelledby="picker-label"></div>
+          <div class="dj-chips" id="picker-seconds" role="group" aria-label="Secondi di musica"></div>
+          <p class="dj-picker-note" id="picker-note"></p>
+        </div>
 
         <div class="dj-player" id="player">
           <div class="dj-player-controls">
@@ -79,16 +106,19 @@
           <div class="dj-fallback-links" id="fallback-links"></div>
         </div>
 
-        <div class="dj-spoiler">
+        <div class="dj-spoiler" id="spoiler">
           <div class="dj-spoiler-tag"><svg class="icon"><use href="assets/icons.svg#icon-ui-hidden"/></svg> <span id="spoiler-tag"></span></div>
           <div class="dj-track-title" id="track-title"></div>
           <div class="dj-track-meta" id="track-meta"></div>
-          <dl class="dj-lyrics" id="lyrics" hidden>
-            <dt>Si ferma dopo</dt>
-            <dd id="stop-after"></dd>
-            <dt>Da cantare</dt>
-            <dd class="sing" id="next-lyric"></dd>
-          </dl>
+          <details class="dj-lyrics" id="lyrics" hidden>
+            <summary>Fermi tu il brano dove vuoi. Taglio suggerito</summary>
+            <dl>
+              <dt>Fermati dopo</dt>
+              <dd id="stop-after"></dd>
+              <dt>Da cantare</dt>
+              <dd class="sing" id="next-lyric"></dd>
+            </dl>
+          </details>
         </div>
 
         <div class="dj-cues" id="cues" role="group" aria-label="Punti di partenza"></div>
@@ -100,37 +130,23 @@
         <button class="btn" id="next">Succ →</button>
       </div>
       <div class="dj-shortcuts">
-        <span><kbd>Spazio</kbd> Play/Pausa</span>
-        <span><kbd>T</kbd> Timer</span>
-        <span><kbd>→</kbd> Succ</span>
-        <span><kbd>R</kbd> Rivela</span>
-        <span id="side-keys" hidden><kbd>A</kbd> <kbd>B</kbd> Brano</span>
+        <span id="keys"></span>
+        <a href="manuale.html" target="_blank" rel="noopener">Manuale</a>
       </div>
     </section>
 
-    <section class="dj-card dj-scroll" aria-label="Timer ed effetti">
-      <h2 class="dj-card-title">Timer</h2>
-      <div class="dj-timer">
-        <div class="dj-timer-num tabular" id="timer">00:30</div>
-        <div class="dj-timer-row" id="timer-presets"></div>
-        <div class="dj-timer-row">
-          <button class="btn btn-sm btn-solid-cyan" id="timer-toggle">Avvia</button>
-          <button class="btn btn-sm" id="timer-reset">Azzera</button>
-        </div>
-      </div>
+    <section class="dj-card dj-scroll dj-scores" aria-label="Punteggi ed effetti">
+      <h2 class="dj-card-title">
+        Punteggi
+        <button class="btn btn-sm" id="undo-score">Annulla ultimo</button>
+      </h2>
+      <div class="dj-team-list" id="teams"></div>
 
       <h2 class="dj-card-title">
         Effetti
         <button class="btn btn-sm" id="sfx-mute" aria-pressed="false">Audio ON</button>
       </h2>
       <div class="dj-sfx-grid" id="sfx"></div>
-
-      <h2 class="dj-card-title">Messaggio sulla TV</h2>
-      <form class="dj-banner" id="banner-form">
-        <input type="text" id="banner" aria-label="Messaggio sulla TV" autocomplete="off">
-        <button class="btn btn-sm" type="submit">Mostra</button>
-        <button class="btn btn-sm" type="button" id="banner-clear">Togli</button>
-      </form>
     </section>
   </main>
 
@@ -142,6 +158,27 @@
       <div class="dj-dialog-actions">
         <button class="btn" type="button" id="teams-cancel">Annulla</button>
         <button class="btn btn-solid-cyan" type="submit">Salva</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dj-dialog" id="new-match-dialog">
+    <form method="dialog">
+      <h2>Crea nuova partita</h2>
+      <p class="dj-warning" id="new-match-warning" hidden>Punteggi e avanzamento della partita in corso andranno persi.</p>
+      <div class="dj-modes">
+        <label class="dj-mode"><input type="radio" name="mode" value="full" checked>
+          <strong>Completa</strong> Cinque manche diverse, più lo spareggio</label>
+        <label class="dj-mode"><input type="radio" name="mode" value="simple">
+          <strong>Semplice</strong> Solo Indovina la Canzone, anche su temi a scelta</label>
+      </div>
+      <div class="dj-themes" id="themes" hidden>
+        <div id="theme-groups"></div>
+        <p class="dj-theme-count" id="theme-count" aria-live="polite"></p>
+      </div>
+      <div class="dj-dialog-actions">
+        <button class="btn" value="">Annulla</button>
+        <button class="btn btn-solid-cyan" value="create" id="new-match-create">Crea partita</button>
       </div>
     </form>
   </dialog>

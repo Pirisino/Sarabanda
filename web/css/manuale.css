@@ -1,0 +1,257 @@
+/* DJ manual: same look as the console, one readable column. */
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 4.5rem;
+}
+
+body {
+  padding: 0.75rem;
+  line-height: 1.55;
+}
+
+.man-topbar {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  flex-wrap: wrap;
+  max-width: 1000px;
+  margin: 0 auto 0.75rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.man-topbar h1 {
+  font-family: var(--font-tv);
+  font-size: 1.15rem;
+  font-weight: 800;
+}
+
+.man-topbar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.man-topbar nav a {
+  padding: 0.38rem 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--text-primary);
+  background: var(--bg-main);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.man-topbar nav a:hover {
+  border-color: var(--accent-cyan);
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.man-section {
+  padding: 1.25rem 1.5rem 1.5rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.man-section h2 {
+  font-family: var(--font-tv);
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.man-section h3 {
+  margin: 1.4rem 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.man-section p,
+.man-section li {
+  max-width: 70ch;
+}
+
+.man-intro {
+  margin: 0.25rem 0 1rem;
+  color: var(--text-secondary);
+}
+
+.man-section ol,
+.man-section ul {
+  padding-left: 1.4rem;
+}
+
+.man-section li {
+  margin-bottom: 0.4rem;
+}
+
+.man-section ol > li::marker {
+  font-weight: 700;
+  color: var(--accent-cyan);
+}
+
+.man-section ul > li::marker {
+  color: var(--text-secondary);
+}
+
+code,
+kbd {
+  padding: 0.1rem 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--bg-main);
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+}
+
+code.block {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0.35rem 0;
+  padding: 0.45rem 0.75rem;
+  overflow-x: auto;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+}
+
+.man-note {
+  margin-top: 1rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--accent-gold);
+  border-radius: var(--radius-sm);
+}
+
+/* ---------- Console map ---------- */
+
+.man-console {
+  display: grid;
+  grid-template-columns: 1fr 1.7fr 1fr;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  background: var(--bg-main);
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-md);
+}
+
+.man-console > div {
+  padding: 0.65rem 0.8rem;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.man-console > .wide {
+  grid-column: 1 / -1;
+}
+
+.man-console strong {
+  display: block;
+  color: var(--text-primary);
+}
+
+/* ---------- Tables ---------- */
+
+table {
+  width: 100%;
+  margin-top: 0.5rem;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+tr:last-child > * {
+  border-bottom: none;
+}
+
+th {
+  width: 32%;
+  font-weight: 600;
+}
+
+/* ---------- Rounds ---------- */
+
+.man-round {
+  margin-top: 0.75rem;
+  padding: 0.9rem 1.1rem;
+  background: var(--bg-main);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.man-round header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+
+.man-round h3 {
+  margin: 0;
+  font-family: var(--font-tv);
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.man-points {
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.man-roles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem 1.5rem;
+}
+
+.man-roles h4 {
+  font-size: 0.85rem;
+  color: var(--accent-cyan);
+}
+
+@media (max-width: 700px) {
+  .man-topbar {
+    position: static;
+  }
+
+  .man-section {
+    padding: 1rem;
+  }
+
+  .man-console,
+  .man-roles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
